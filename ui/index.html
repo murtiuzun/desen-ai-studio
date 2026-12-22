@@ -621,7 +621,7 @@
           </div>
 
           <div class="pop-wrap" id="popColorway">
-            <button class="btn btn-sm" id="btnColorway" onclick="togglePopover('popColorway')" title="Tek tık tekstil renk varyantları (CIE-LAB gölge korumalı)" disabled>🎨 Varyant</button>
+            <button class="btn btn-sm" id="btnColorway" onclick="toggleColorwayPanel()" title="Tek tık tekstil renk varyantları (CIE-LAB gölge korumalı)" disabled>🎨 Varyant</button>
             <div class="colorway-pop">
               <div class="pop-title">
                 <span>Tekstil Renk Varyantları</span>
@@ -890,8 +890,8 @@ function toggleMenu(id) {
   closeMenus();
   if (!was) el.classList.add("open");
 }
-function togglePopover(id) {
-  const el = document.getElementById(id);
+function toggleColorwayPanel() {
+  const el = document.getElementById("popColorway");
   const was = el.classList.contains("open");
   closeMenus();
   if (!was) el.classList.add("open");
@@ -1357,6 +1357,7 @@ function renderColorwayPresets() {
     if (cw.id === "original") continue; // Top-right "Orijinal" button handles reset cleanly -> symmetrical 2x3 grid
     const b = document.createElement("button");
     b.className = "cw-btn" + (state.activeColorwayId === cw.id ? " active" : "");
+    b.dataset.cwId = cw.id;
     const bgHex = cw.bg || "#f5f2eb";
     const mtHex = cw.motif_tint || "#38bdf8";
     const title = cw.name || cw.label || cw.id;
@@ -1367,9 +1368,15 @@ function renderColorwayPresets() {
       </span>
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${title}</span>
     `;
-    b.onclick = () => applyColorwayPreset(cw);
+    b.onclick = (e) => { e.stopPropagation(); applyColorwayPreset(cw); };
     grid.appendChild(b);
   }
+}
+
+function updateActiveColorwayUI() {
+  document.querySelectorAll("#colorwayGrid .cw-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.cwId === state.activeColorwayId);
+  });
 }
 
 async function applyColorwayPreset(cw) {
@@ -1380,7 +1387,7 @@ async function applyColorwayPreset(cw) {
   const title = cw.name || cw.label || cw.id;
   pushUndoSnapshot(captureSnapshot());
   state.activeColorwayId = cw.id;
-  renderColorwayPresets();
+  updateActiveColorwayUI();
   if (cw.bg) document.getElementById("cwBgPick").value = cw.bg;
   if (cw.motif_tint) document.getElementById("cwMotifPick").value = cw.motif_tint;
   setStatus(`"${title}" renk varyantı uygulanıyor...`, true);
@@ -1409,7 +1416,7 @@ async function applyCustomBgColor() {
   if (!state.plan) return;
   pushUndoSnapshot(captureSnapshot());
   state.activeColorwayId = "custom";
-  renderColorwayPresets();
+  updateActiveColorwayUI();
   const bgHex = document.getElementById("cwBgPick").value;
   setStatus(`Zemin rengi (${bgHex}) uygulanıyor...`, true);
   try {
@@ -1429,7 +1436,7 @@ async function applyCustomMotifTint() {
   if (!state.plan) return;
   pushUndoSnapshot(captureSnapshot());
   state.activeColorwayId = "custom";
-  renderColorwayPresets();
+  updateActiveColorwayUI();
   const mtHex = document.getElementById("cwMotifPick").value;
   setStatus(`Motif tonu (${mtHex}) uygulanıyor...`, true);
   try {
@@ -1449,7 +1456,7 @@ async function resetColorway() {
   if (!state.plan) return;
   pushUndoSnapshot(captureSnapshot());
   state.activeColorwayId = "original";
-  renderColorwayPresets();
+  updateActiveColorwayUI();
   const payload = {
     motif_tint: null,
     width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
