@@ -177,6 +177,111 @@ def _toroidal_dist(x1: float, y1: float, x2: float, y2: float, wrap_x: bool, wra
     return math.hypot(dx, dy)
 
 
+def _build_alpha_mask_cache(motifs: List[Dict]) -> Dict[str, np.ndarray]:
+    """Load compact binary alpha masks (max 220px) for exact pixel-accurate non-overlapping collision checks."""
+    masks: Dict[str, np.ndarray] = {}
+    for m in motifs:
+        sp = str(Path(m["path"]))
+        if sp in masks:
+            continue
+        p = Path(sp)
+        if p.is_file():
+            im = load_motif_rgba(p, svg_target_px=256)
+            im.thumbnail((220, 220), Image.Resampling.LANCZOS)
+            a = np.array(im.getchannel("A"))
+            masks[sp] = (a > 20).astype(np.uint8)
+        else:
+            # Fallback solid bbox mask for unit tests with virtual paths
+            ow, oh = max(16, int(m.get("width", 100))), max(16, int(m.get("height", 100)))
+            sc = 120.0 / max(ow, oh)
+            masks[sp] = np.ones((max(8, int(round(oh * sc))), max(8, int(round(ow * sc)))), dtype=np.uint8)
+    return masks
+
+
+def _rotated_footprint_mask(base_mask: np.ndarray, tw: int, th: int, angle: float, flip_x: bool) -> np.ndarray:
+    """Return exact rotated & scaled binary uint8 mask of a motif on the collision grid."""
+    tw = max(4, int(round(tw)))
+    th = max(4, int(round(th)))
+    m = cv2.resize(base_mask, (tw, th), interpolation=cv2.INTER_LINEAR)
+    m = (m > 0).astype(np.uint8)
+    if flip_x:
+        m = np.fliplr(m)
+    if abs(angle) > 0.2:
+        pil_m = Image.fromarray(m * 255).rotate(-angle, resample=Image.Resampling.NEAREST, expand=True)
+        m = (np.array(pil_m) > 127).astype(np.uint8)
+    return m
+
+
+def _check_and_stamp_mask(
+    forbidden_grid: np.ndarray,
+    exact_grid: np.ndarray,
+    cand_mask: np.ndarray,
+    cx: int,
+    cy: int,
+    wrap_x: bool,
+    wrap_y: bool,
+    gap_kernel: Optional[np.ndarray],
+    commit: bool = False,
+) -> bool:
+    """
+    Exact pixel-level collision test (with toroidal seamless edge wrapping).
+    Returns True ONLY if candidate fits with ZERO overlap and >= gap_cm clearance from every already-placed motif.
+    """
+    gh, gw = forbidden_grid.shape
+    mh, mw = cand_mask.shape
+    offsets_x = (-gw, 0, gw) if wrap_x else (0,)
+    offsets_y = (-gh, 0, gh) if wrap_y else (0,)
+
+    slices = []
+    for ox in offsets_x:
+        for oy in offsets_y:
+            left = cx - mw // 2 + ox
+            top = cy - mh // 2 + oy
+            if not wrap_x and (left < 0 or left + mw > gw):
+                return False
+            if not wrap_y and (top < 0 or top + mh > gh):
+                return False
+            x0, y0 = max(0, left), max(0, top)
+            x1, y1 = min(gw, left + mw), min(gh, top + mh)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            mx0, my0 = x0 - left, y0 - top
+            mx1, my1 = mx0 + (x1 - x0), my0 + (y1 - y0)
+            sub_m = cand_mask[my0:my1, mx0:mx1]
+            if np.any(forbidden_grid[y0:y1, x0:x1] & sub_m):
+                return False
+            slices.append((y0, y1, x0, x1, sub_m))
+
+    if not slices:
+        return False
+
+    if commit:
+        pad_r = (gap_kernel.shape[0] // 2) if gap_kernel is not None else 0
+        if gap_kernel is not None and pad_r > 0:
+            padded = np.pad(cand_mask, pad_r, mode="constant", constant_values=0)
+            dilated = cv2.dilate(padded, gap_kernel, iterations=1)
+        else:
+            dilated = cand_mask
+        dh, dw = dilated.shape
+
+        for y0, y1, x0, x1, sub_m in slices:
+            exact_grid[y0:y1, x0:x1] |= sub_m
+
+        for ox in offsets_x:
+            for oy in offsets_y:
+                left = cx - dw // 2 + ox
+                top = cy - dh // 2 + oy
+                x0, y0 = max(0, left), max(0, top)
+                x1, y1 = min(gw, left + dw), min(gh, top + dh)
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                mx0, my0 = x0 - left, y0 - top
+                mx1, my1 = mx0 + (x1 - x0), my0 + (y1 - y0)
+                forbidden_grid[y0:y1, x0:x1] |= dilated[my0:my1, mx0:mx1]
+
+    return True
+
+
 def generate_placements(
     motifs: List[Dict],
     plan: Dict,
@@ -185,10 +290,14 @@ def generate_placements(
     dpi: int,
     seed: Optional[int] = None,
     upscale_mode: str = "auto",
+    gap_cm: float = 1.5,
+    global_motif_cm: float = 0.0,
+    no_overlap: bool = True,
 ) -> List[Dict]:
     """
-    Generate balanced, collision-aware motif placement list in normalized [0..1] canvas coords.
-    Each placement includes: id, motif_id, name, path, x, y, size_frac, angle, opacity, flip_x, role, wrap_x, wrap_y.
+    Generate balanced, strictly NON-OVERLAPPING motif placement list in normalized [0..1] canvas coords.
+    Honors exact per-motif `target_cm` (or `global_motif_cm`) and guaranteed minimum `gap_cm` clearance
+    between ALL motif pixel silhouettes (including across seamless 4-edge tile wraps!).
     """
     if not motifs:
         return []
@@ -200,9 +309,36 @@ def generate_placements(
     if plan.get("upscale_hint") == "no_enlarge":
         upscale_mode = "no_enlarge"
 
+    gap_cm = max(0.0, float(gap_cm))
+    global_motif_cm = max(0.0, float(global_motif_cm))
+
     canvas_w_px = max(256, int(round((width_cm / 2.54) * dpi)))
     canvas_h_px = max(256, int(round((height_cm / 2.54) * dpi)))
-    ref_dim = min(canvas_w_px, canvas_h_px)
+    ref_dim_px = min(canvas_w_px, canvas_h_px)
+    ref_cm = min(width_cm, height_cm)
+
+    # Pixel-accurate collision occupancy grid (~520px on longest side -> ~10 px/cm precision!)
+    grid_max = 520
+    if width_cm >= height_cm:
+        gw = grid_max
+        gh = max(128, int(round(grid_max * (height_cm / max(1.0, width_cm)))))
+    else:
+        gh = grid_max
+        gw = max(128, int(round(grid_max * (width_cm / max(1.0, height_cm)))))
+    grid_ref = min(gw, gh)
+    px_per_cm_grid = gw / max(1.0, width_cm)
+
+    # Safety minimum 2px clearance even if gap_cm == 0 so PNGs NEVER touch when no_overlap=True!
+    gap_px_grid = max(2 if no_overlap else 0, int(round(gap_cm * px_per_cm_grid)))
+    gap_kernel = (
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap_px_grid * 2 + 1, gap_px_grid * 2 + 1))
+        if (no_overlap and gap_px_grid > 0)
+        else None
+    )
+
+    forbidden_grid = np.zeros((gh, gw), dtype=np.uint8)
+    exact_grid = np.zeros((gh, gw), dtype=np.uint8)
+    alpha_masks = _build_alpha_mask_cache(motifs)
 
     text_motifs = [m for m in motifs if m.get("role") == "text"]
     graphic_motifs = [m for m in motifs if m.get("role") != "text"]
@@ -219,24 +355,20 @@ def generate_placements(
         if rot_mode == "upright":
             return 0.0 if is_text else round(rng.uniform(-6.0, 6.0), 1)
         if rot_mode in ("two_way", "two_way_mirror"):
-            # Balanced 50/50 alternating 0° (düz) and 180° (ters) — true textile two-way repeat!
             base = 0.0 if (idx_c % 2 == 0) else 180.0
             jitter = rng.uniform(-7.0, 7.0) if is_text else rng.uniform(-14.0, 14.0)
             return round((base + jitter) % 360.0, 1)
         if rot_mode == "four_way":
-            # Crisp 0° / 90° / 180° / 270° four-way textile repeat
             base = (idx_c % 4) * 90.0
             jitter = rng.uniform(-5.0, 5.0) if is_text else rng.uniform(-10.0, 10.0)
             return round((base + jitter) % 360.0, 1)
         if rot_mode == "full360":
             return round(rng.uniform(0.0, 360.0), 1)
-        # Default 'natural'
         if is_text:
             return round(rng.uniform(-9.0, 9.0), 1)
         return round(rng.uniform(-32.0, 32.0), 1)
 
     def pick_flip(m: Dict, default_prob: float = 0.4) -> bool:
-        # Never horizontally mirror text (otherwise letters read backwards!)
         if m.get("role") == "text":
             return False
         if rot_mode == "two_way_mirror":
@@ -245,109 +377,155 @@ def generate_placements(
             return False
         return rng.random() < default_prob
 
-    def clamp_size_frac(m: Dict, desired_frac: float) -> float:
+    def resolve_size_frac(m: Dict, fallback_frac: float) -> float:
+        explicit_cm = float(m.get("target_cm") or 0.0)
+        if explicit_cm <= 0.0 and global_motif_cm > 0.0:
+            explicit_cm = global_motif_cm
+        if explicit_cm > 0.0:
+            sf = explicit_cm / max(1.0, ref_cm)
+        else:
+            sf = fallback_frac
         if upscale_mode == "no_enlarge" and not m.get("is_svg"):
-            max_native = max(m["width"], m["height"]) / max(1.0, float(ref_dim))
-            return max(0.05, min(desired_frac, max_native))
-        return max(0.06, min(0.72, desired_frac))
+            max_native = max(m["width"], m["height"]) / max(1.0, float(ref_dim_px))
+            sf = min(sf, max_native)
+        return max(0.03, min(0.88, sf))
 
     placements: List[Dict] = []
 
-    def add_item(m: Dict, x: float, y: float, size_frac: float, angle: float, wrap_x: bool, wrap_y: bool, flip_x: bool = False):
-        sf = clamp_size_frac(m, size_frac)
-        placements.append({
-            "id": uuid.uuid4().hex[:10],
-            "motif_id": m["id"],
-            "name": m["stem"],
-            "path": m["path"],
-            "role": m.get("role", "graphic"),
-            "is_svg": bool(m.get("is_svg", False)),
-            "x": round(float(x), 4),
-            "y": round(float(y), 4),
-            "size_frac": round(float(sf), 4),
-            "angle": round(float(angle), 1),
-            "opacity": 1.0,
-            "flip_x": bool(flip_x),
-            "wrap_x": bool(wrap_x),
-            "wrap_y": bool(wrap_y),
-        })
+    def try_place_item(
+        m: Dict,
+        x: float,
+        y: float,
+        fallback_frac: float,
+        angle: float,
+        wrap_x: bool,
+        wrap_y: bool,
+        flip_x: bool = False,
+        jitter_radius: float = 0.0,
+        max_tries: int = 1,
+    ) -> bool:
+        sf = resolve_size_frac(m, fallback_frac)
+        sp = str(Path(m["path"]))
+        bmask = alpha_masks[sp]
+        ow, oh = m["width"], m["height"]
+        long_g = max(6, int(round(sf * grid_ref)))
+        if ow >= oh:
+            tw_g, th_g = long_g, max(4, int(round(long_g * oh / max(1, ow))))
+        else:
+            th_g, tw_g = long_g, max(4, int(round(long_g * ow / max(1, oh))))
+
+        rot_m = _rotated_footprint_mask(bmask, tw_g, th_g, angle, flip_x)
+
+        for attempt in range(max_tries):
+            if attempt == 0:
+                cx_n, cy_n = x, y
+            else:
+                cx_n = x + rng.uniform(-jitter_radius, jitter_radius)
+                cy_n = y + rng.uniform(-jitter_radius, jitter_radius)
+                cx_n = (cx_n % 1.0) if wrap_x else min(0.95, max(0.05, cx_n))
+                cy_n = (cy_n % 1.0) if wrap_y else min(0.95, max(0.05, cy_n))
+
+            cx_g = int(round(cx_n * gw))
+            cy_g = int(round(cy_n * gh))
+
+            if (not no_overlap) or _check_and_stamp_mask(
+                forbidden_grid, exact_grid, rot_m, cx_g, cy_g, wrap_x, wrap_y, gap_kernel, commit=True
+            ):
+                placements.append({
+                    "id": uuid.uuid4().hex[:10],
+                    "motif_id": m["id"],
+                    "name": m["stem"],
+                    "path": m["path"],
+                    "role": m.get("role", "graphic"),
+                    "is_svg": bool(m.get("is_svg", False)),
+                    "x": round(float(cx_n), 4),
+                    "y": round(float(cy_n), 4),
+                    "size_frac": round(float(sf), 4),
+                    "size_cm": round(float(sf * ref_cm), 2),
+                    "angle": round(float(angle), 1),
+                    "opacity": 1.0,
+                    "flip_x": bool(flip_x),
+                    "wrap_x": bool(wrap_x),
+                    "wrap_y": bool(wrap_y),
+                })
+                return True
+        return False
 
     # --- MODE 1: PLACEMENT T-SHIRT / SINGLE HERO GRAPHIC ---
     if layout == "placement_tshirt":
-        # Place surrounding floral/graphic bouquet ABOVE & BELOW text corridor, then put typography cleanly ON TOP!
         if text_motifs:
             tm = text_motifs[0]
+            try_place_item(tm, 0.50, 0.50, 0.66 * scale_mult, 0.0, False, False, False, 0.04, 15)
             n_ring = max(6, min(14, len(graphic_motifs) * (3 if density == "high" else (2 if density == "medium" else 1))))
             top_n = n_ring // 2
             bot_n = n_ring - top_n
-            for row_idx, (cnt, y_center) in enumerate(((top_n, 0.25), (bot_n, 0.75))):
+            for row_idx, (cnt, y_center) in enumerate(((top_n, 0.24), (bot_n, 0.76))):
                 for j in range(cnt):
                     m = graphic_motifs[(row_idx * top_n + j) % len(graphic_motifs)]
-                    x_span = 0.64
-                    px = (0.50 - x_span / 2.0) + (x_span * (j + 0.5) / max(1, cnt)) + rng.uniform(-0.04, 0.04)
-                    # Gentle arch around center text
-                    arch = -0.05 if row_idx == 0 else 0.05
-                    dist_mid = abs(px - 0.50) / 0.35
-                    py = y_center + arch * (1.0 - min(1.0, dist_mid)) + rng.uniform(-0.03, 0.03)
-                    px = min(0.84, max(0.16, px))
-                    py = min(0.86, max(0.14, py))
-                    add_item(m, px, py, rng.uniform(0.16, 0.24) * scale_mult, pick_angle(m), False, False, rng.random() < 0.35)
-            # Typography sits crisply ON TOP at center (never occluded!)
-            add_item(tm, 0.50, 0.50, 0.68 * scale_mult, 0.0, False, False, False)
+                    px = 0.18 + 0.64 * ((j + 0.5) / max(1, cnt))
+                    py = y_center
+                    try_place_item(m, px, py, rng.uniform(0.16, 0.23) * scale_mult, pick_angle(m), False, False, pick_flip(m, 0.35), 0.12, 35)
+            if placements:
+                txt_items = [p for p in placements if p["role"] == "text"]
+                other_items = [p for p in placements if p["role"] != "text"]
+                placements = other_items + txt_items
         else:
-            # Rich centered bouquet / hero cluster
             hero = graphic_motifs[0]
-            add_item(hero, 0.50, 0.48, 0.44 * scale_mult, rng.uniform(-10, 10), False, False, False)
-            count = 10 if density == "high" else (7 if density == "medium" else 4)
+            try_place_item(hero, 0.50, 0.48, 0.42 * scale_mult, rng.uniform(-10, 10), False, False, False, 0.05, 10)
+            count = 12 if density == "high" else (8 if density == "medium" else 5)
             for i in range(count):
                 m = graphic_motifs[(i + 1) % len(graphic_motifs)]
-                theta = (2.0 * math.pi * i / count) + rng.uniform(-0.22, 0.22)
-                rad = rng.uniform(0.20, 0.32)
-                px = min(0.84, max(0.16, 0.50 + math.cos(theta) * rad))
-                py = min(0.84, max(0.16, 0.48 + math.sin(theta) * rad * 1.05))
-                sf = rng.uniform(0.18, 0.28) * scale_mult
-                add_item(m, px, py, sf, pick_angle(m), False, False, rng.random() < 0.4)
+                theta = (2.0 * math.pi * i / count) + rng.uniform(-0.2, 0.2)
+                px = min(0.85, max(0.15, 0.50 + math.cos(theta) * 0.30))
+                py = min(0.85, max(0.15, 0.48 + math.sin(theta) * 0.30))
+                try_place_item(m, px, py, rng.uniform(0.16, 0.25) * scale_mult, pick_angle(m), False, False, pick_flip(m, 0.4), 0.14, 40)
         return placements
 
-    # --- MODE 2: PLACEMENT SHORTS (Dynamic lower-corner / leg graphic) ---
+    # --- MODE 2: PLACEMENT SHORTS ---
     if layout == "placement_shorts":
-        count = 9 if density == "high" else (6 if density == "medium" else 4)
+        count = 12 if density == "high" else (8 if density == "medium" else 5)
         for i in range(count):
             m = motifs[i % len(motifs)]
-            px = rng.uniform(0.18, 0.82)
-            py = rng.uniform(0.42, 0.86)
-            sf = rng.uniform(0.16, 0.26) * scale_mult
-            add_item(m, px, py, sf, pick_angle(m), False, False, pick_flip(m, 0.4))
+            try_place_item(
+                m, rng.uniform(0.16, 0.84), rng.uniform(0.42, 0.86),
+                rng.uniform(0.15, 0.23) * scale_mult, pick_angle(m), False, False, pick_flip(m, 0.4), 0.25, 55,
+            )
         return placements
 
-    # --- MODE 3: BORDER BOTTOM (Etek Ucu / Kenar Metraj — horizontal seamless only!) ---
+    # --- MODE 3: BORDER BOTTOM / BOTH (Etek Ucu — horizontal seamless + zero overlap!) ---
     if layout in ("border_bottom", "border_both"):
-        bands = [(0.86, 0.94, 0.22, 0.29, 6 if density == "high" else 5),
-                 (0.68, 0.80, 0.16, 0.22, 5 if density == "high" else 4),
-                 (0.46, 0.62, 0.11, 0.16, 4 if density == "high" else 2)]
+        bands = [
+            (0.84, 0.93, 0.20, 0.26, 7 if density == "high" else 5),
+            (0.65, 0.78, 0.15, 0.20, 6 if density == "high" else 4),
+            (0.44, 0.60, 0.11, 0.15, 4 if density == "high" else 3),
+        ]
         if layout == "border_both":
-            bands.extend([
-                (0.06, 0.14, 0.20, 0.26, 5),
-                (0.20, 0.32, 0.14, 0.19, 3),
-            ])
+            bands.extend([(0.07, 0.16, 0.18, 0.24, 5), (0.22, 0.34, 0.13, 0.18, 3)])
         idx = 0
         for y_min, y_max, s_min, s_max, n_row in bands:
             step = 1.0 / max(1, n_row)
             for j in range(n_row):
                 m = motifs[idx % len(motifs)]
                 idx += 1
-                px = (j * step + rng.uniform(0.15, 0.85) * step) % 1.0
+                px = (j * step + rng.uniform(0.2, 0.8) * step) % 1.0
                 py = rng.uniform(y_min, y_max)
-                sf = rng.uniform(s_min, s_max) * scale_mult
-                ang = pick_angle(m)
-                add_item(m, px, py, sf, ang, True, False, pick_flip(m, 0.4))
+                try_place_item(m, px, py, rng.uniform(s_min, s_max) * scale_mult, pick_angle(m), True, False, pick_flip(m, 0.4), 0.14, 45)
         return placements
 
-    # --- MODE 4: SEAMLESS GRID / HALF-DROP / TOSS (True 4-Edge Seamless Metraj!) ---
+    # --- MODE 4: SEAMLESS GRID / HALF-DROP / TOSS (100% Zero-Overlap Toroidal!) ---
     if layout == "seamless_grid":
-        cols = 5 if density == "high" else (4 if density == "medium" else 3)
-        rows = cols
-        base_sf = (0.76 / cols) * scale_mult
+        has_explicit = global_motif_cm > 0 or any(float(m.get("target_cm") or 0) > 0 for m in motifs)
+        if has_explicit:
+            vals = [float(m.get("target_cm") or global_motif_cm) for m in motifs if float(m.get("target_cm") or global_motif_cm) > 0]
+            avg_cm = sum(vals) / max(1, len(vals))
+            pitch = avg_cm + max(0.5, gap_cm)
+            cols = max(1, min(12, int(width_cm / pitch)))
+            rows = max(1, min(12, int(height_cm / pitch)))
+            base_sf = avg_cm / max(1.0, ref_cm)
+        else:
+            cols = 5 if density == "high" else (4 if density == "medium" else 3)
+            rows = cols
+            base_sf = (0.74 / cols) * scale_mult
         idx = 0
         for r in range(rows):
             for c in range(cols):
@@ -355,53 +533,65 @@ def generate_placements(
                 idx += 1
                 px = (c + 0.5) / cols
                 py = (r + 0.5) / rows
-                add_item(m, px, py, base_sf, pick_angle(m), True, True, pick_flip(m, 0.0))
+                try_place_item(m, px, py, base_sf, pick_angle(m), True, True, pick_flip(m, 0.0), 0.08, 25)
         return placements
 
     if layout == "seamless_half_drop":
-        cols = 5 if density == "high" else (4 if density == "medium" else 3)
-        rows = cols
-        base_sf = (0.86 / cols) * scale_mult
+        has_explicit = global_motif_cm > 0 or any(float(m.get("target_cm") or 0) > 0 for m in motifs)
+        if has_explicit:
+            vals = [float(m.get("target_cm") or global_motif_cm) for m in motifs if float(m.get("target_cm") or global_motif_cm) > 0]
+            avg_cm = sum(vals) / max(1, len(vals))
+            pitch = avg_cm + max(0.5, gap_cm)
+            cols = max(2, min(12, int(round(width_cm / pitch))))
+            rows = max(2, min(12, int(round(height_cm / pitch))))
+            base_sf = avg_cm / max(1.0, ref_cm)
+        else:
+            cols = 5 if density == "high" else (4 if density == "medium" else 3)
+            rows = cols
+            base_sf = (0.80 / cols) * scale_mult
+
         idx = 0
         for c in range(cols):
             y_shift = 0.5 / rows if (c % 2 == 1) else 0.0
             for r in range(rows):
                 m = motifs[idx % len(motifs)]
                 idx += 1
-                jx = rng.uniform(-0.14, 0.14) / cols
-                jy = rng.uniform(-0.14, 0.14) / rows
-                px = ((c + 0.5) / cols + jx) % 1.0
-                py = ((r + 0.5) / rows + y_shift + jy) % 1.0
-                sf = base_sf * rng.uniform(0.84, 1.15)
-                add_item(m, px, py, sf, pick_angle(m), True, True, pick_flip(m, 0.45))
+                px = ((c + 0.5) / cols) % 1.0
+                py = ((r + 0.5) / rows + y_shift) % 1.0
+                sf_try = base_sf if has_explicit else base_sf * rng.uniform(0.86, 1.10)
+                try_place_item(m, px, py, sf_try, pick_angle(m), True, True, pick_flip(m, 0.45), 0.12, 45)
+
+        extra_budget = max(6, cols * rows // 2)
+        for _ in range(extra_budget):
+            m = motifs[idx % len(motifs)]
+            idx += 1
+            sf_try = base_sf if has_explicit else base_sf * rng.uniform(0.82, 1.04)
+            try_place_item(m, rng.random(), rng.random(), sf_try, pick_angle(m), True, True, pick_flip(m, 0.45), 0.45, 70)
         return placements
 
-    # Default: seamless_toss (Collision-Free Toroidal Poisson Distribution!)
-    target_n = 24 if density == "high" else (16 if density == "medium" else 10)
-    base_sf = (0.19 if density == "high" else (0.23 if density == "medium" else 0.27)) * scale_mult
-    min_dist = base_sf * (0.72 if density == "high" else (0.86 if density == "medium" else 1.02))
+    # Default: seamless_toss — Strict Pixel-Mask Poisson Dart-Throwing with Guaranteed gap_cm!
+    has_explicit = global_motif_cm > 0 or any(float(m.get("target_cm") or 0) > 0 for m in motifs)
+    if has_explicit:
+        vals = [float(m.get("target_cm") or global_motif_cm) for m in motifs if float(m.get("target_cm") or global_motif_cm) > 0]
+        avg_cm = sum(vals) / max(1, len(vals))
+        est_cell = (avg_cm + max(0.5, gap_cm)) ** 2
+        target_n = max(4, min(90, int((width_cm * height_cm) / max(1.0, est_cell) * 1.15)))
+        base_sf = avg_cm / max(1.0, ref_cm)
+    else:
+        target_n = 28 if density == "high" else (18 if density == "medium" else 11)
+        base_sf = (0.18 if density == "high" else (0.22 if density == "medium" else 0.26)) * scale_mult
 
-    placed_pts: List[Tuple[float, float, float]] = []
-    for i in range(target_n):
+    misses = 0
+    i = 0
+    while len(placements) < target_n and misses < 14:
         m = motifs[i % len(motifs)]
-        sf = clamp_size_frac(m, base_sf * rng.uniform(0.78, 1.22))
-        best_pt = None
-        best_clearance = -1.0
-        for _ in range(45):
-            cx, cy = rng.random(), rng.random()
-            if not placed_pts:
-                best_pt = (cx, cy)
-                break
-            d_min = min(_toroidal_dist(cx, cy, px, py, True, True) - (sf + psf) * 0.35 for px, py, psf in placed_pts)
-            if d_min >= min_dist * 0.45:
-                best_pt = (cx, cy)
-                break
-            if d_min > best_clearance:
-                best_clearance = d_min
-                best_pt = (cx, cy)
-        px, py = best_pt
-        placed_pts.append((px, py, sf))
-        add_item(m, px, py, sf, pick_angle(m), True, True, rng.random() < 0.45 and m.get("role") != "text")
+        i += 1
+        sf_try = base_sf if has_explicit else base_sf * rng.uniform(0.82, 1.16)
+        placed = try_place_item(m, rng.random(), rng.random(), sf_try, pick_angle(m), True, True, pick_flip(m, 0.45), 0.50, 90)
+        if placed:
+            misses = 0
+        else:
+            misses += 1
 
     return placements
 

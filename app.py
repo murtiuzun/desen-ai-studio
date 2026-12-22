@@ -46,6 +46,8 @@ DEFAULT_SETTINGS = {
     "width_cm": 50.0,
     "height_cm": 50.0,
     "dpi": 300,
+    "gap_cm": 1.5,
+    "global_motif_cm": 0.0,
     "upscale_mode": "auto",  # "auto" | "no_enlarge"
     "orientation_mode": "auto",  # "auto" | "two_way" | "two_way_mirror" | "four_way" | "full360" | "upright"
     "theme": "dark",
@@ -284,6 +286,14 @@ class DesenStudioBridge:
         m["role"] = "graphic" if m.get("role") == "text" else "text"
         return {"ok": True, "motif": m}
 
+    def set_motif_size_cm(self, motif_id: str, target_cm: float) -> Dict:
+        m = self._motifs.get(motif_id)
+        if not m:
+            return {"ok": False}
+        val = max(0.0, min(200.0, float(target_cm or 0.0)))
+        m["target_cm"] = round(val, 2)
+        return {"ok": True, "motif": m}
+
     def remove_motif(self, motif_id: str) -> Dict:
         self._motifs.pop(motif_id, None)
         self._motif_order = [x for x in self._motif_order if x != motif_id]
@@ -302,10 +312,19 @@ class DesenStudioBridge:
         width_cm = max(5.0, min(500.0, float(payload.get("width_cm") or self._settings.get("width_cm", 50.0))))
         height_cm = max(5.0, min(500.0, float(payload.get("height_cm") or self._settings.get("height_cm", 50.0))))
         dpi = max(72, min(1200, int(payload.get("dpi") or self._settings.get("dpi", 300))))
+        gap_cm = max(0.0, min(100.0, float(payload.get("gap_cm") if payload.get("gap_cm") is not None else self._settings.get("gap_cm", 1.5))))
+        global_motif_cm = max(0.0, min(200.0, float(payload.get("global_motif_cm") if payload.get("global_motif_cm") is not None else self._settings.get("global_motif_cm", 0.0))))
         upscale_mode = str(payload.get("upscale_mode") or self._settings.get("upscale_mode", "auto"))
         orientation_mode = str(payload.get("orientation_mode") or self._settings.get("orientation_mode", "auto"))
         tile_2x2 = bool(payload.get("tile_2x2", False))
         new_seed = bool(payload.get("new_seed", False))
+
+        # Apply any per-motif cm overrides sent from UI cards
+        motif_sizes = payload.get("motif_sizes_cm") or {}
+        if isinstance(motif_sizes, dict):
+            for mid, val in motif_sizes.items():
+                if mid in self._motifs:
+                    self._motifs[mid]["target_cm"] = max(0.0, min(200.0, float(val or 0.0)))
 
         selected_motifs = [self._motifs[mid] for mid in selected_ids if mid in self._motifs]
         if not selected_motifs:
@@ -315,6 +334,8 @@ class DesenStudioBridge:
         self._settings["width_cm"] = width_cm
         self._settings["height_cm"] = height_cm
         self._settings["dpi"] = dpi
+        self._settings["gap_cm"] = gap_cm
+        self._settings["global_motif_cm"] = global_motif_cm
         self._settings["upscale_mode"] = upscale_mode
         self._settings["orientation_mode"] = orientation_mode
         _save_settings(self._settings)
@@ -331,6 +352,10 @@ class DesenStudioBridge:
             gemini_api_key=str(self._settings.get("gemini_api_key", "")),
             use_ollama=bool(self._settings.get("use_ollama", True)),
         )
+        # Prompt hints apply when user hasn't locked explicit values
+        eff_gap_cm = float(plan["gap_cm_hint"]) if (plan.get("gap_cm_hint") is not None and payload.get("gap_cm_user") is not True) else gap_cm
+        eff_global_cm = float(plan["motif_cm_hint"]) if (plan.get("motif_cm_hint") is not None and global_motif_cm <= 0) else global_motif_cm
+
         if orientation_mode != "auto":
             plan["rotation_mode"] = orientation_mode
             rot_labels = {
@@ -346,6 +371,7 @@ class DesenStudioBridge:
                     f" Yön: {rot_labels.get(orientation_mode, orientation_mode)} " if "Yön:" in pt else pt
                     for pt in parts
                 )
+
         placements = generate_placements(
             motifs=selected_motifs,
             plan=plan,
@@ -354,7 +380,11 @@ class DesenStudioBridge:
             dpi=dpi,
             seed=seed,
             upscale_mode=upscale_mode,
+            gap_cm=eff_gap_cm,
+            global_motif_cm=eff_global_cm,
+            no_overlap=True,
         )
+        plan["summary"] = f"{plan.get('summary', '')} · Boşluk ≥ {eff_gap_cm:.1f} cm (Çakışmasız)"
         self._current_plan = plan
         self._current_placements = placements
 

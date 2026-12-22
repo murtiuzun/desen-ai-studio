@@ -281,6 +281,19 @@ def build_offline_plan(prompt: str, motifs: List[Dict], width_cm: float, height_
     if any(k in n for k in ("buyutme", "orijinal boyutta", "asla buyutme")):
         upscale_hint = "no_enlarge"
 
+    # Extract optional cm gap & motif size from Turkish prompt (e.g. "3 cm boşluk", "2.5 cm aralık", "motif 8 cm")
+    gap_cm_hint: Optional[float] = None
+    motif_cm_hint: Optional[float] = None
+    m_gap = re.search(r"(\d+(?:[.,]\d+)?)\s*cm\s*(?:bosluk|aralik|mesafe|ara)", n)
+    if not m_gap:
+        m_gap = re.search(r"(?:bosluk|aralik|mesafe)\s*(\d+(?:[.,]\d+)?)\s*cm", n)
+    if m_gap:
+        gap_cm_hint = float(m_gap.group(1).replace(",", "."))
+
+    m_size = re.search(r"(?:motif\w*|png\w*|cicek\w*|logo\w*|boyut\w*)\s*(\d+(?:[.,]\d+)?)\s*cm", n)
+    if m_size:
+        motif_cm_hint = float(m_size.group(1).replace(",", "."))
+
     # Human-readable Turkish summary for the UI badge
     bg_label_map = {
         "solid": "Düz Kumaş Zemin",
@@ -312,6 +325,8 @@ def build_offline_plan(prompt: str, motifs: List[Dict], width_cm: float, height_
         "motif_scale": motif_scale,
         "rotation_mode": rotation_mode,
         "upscale_hint": upscale_hint,
+        "gap_cm_hint": gap_cm_hint,
+        "motif_cm_hint": motif_cm_hint,
         "summary": summary,
     }
 

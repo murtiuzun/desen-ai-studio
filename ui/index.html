@@ -202,6 +202,17 @@
     background: rgba(148,163,184,0.16); color: var(--text-muted); border: none; cursor: pointer;
   }
   .role-chip.is-text { background: rgba(236, 72, 153, 0.22); color: #f472b6; }
+  .motif-cm-row {
+    display: flex; align-items: center; gap: 3px; margin-top: 2px;
+  }
+  .motif-cm-input {
+    width: 100%; padding: 2px 5px; border-radius: 5px; font-size: 10px; font-weight: 700;
+    border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--accent);
+    outline: none; text-align: center;
+  }
+  .motif-cm-input:focus { border-color: var(--accent); }
+  .motif-cm-unit { font-size: 9.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; }
+  .spec-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
   /* COMPACT SIZE & DPI FOOTER ON LEFT */
   .side-footer {
@@ -472,6 +483,16 @@
         <div class="dpi-custom-row" id="dpiCustomRow">
           <span style="font-size:11px;color:var(--text-muted)">Özel DPI:</span>
           <input type="number" id="inDpiCustom" value="250" min="72" max="1200" style="width:90px;padding:4px 7px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-input);color:var(--text)" onchange="updatePxHint()" />
+        </div>
+        <div class="spec-grid-2">
+          <div class="field">
+            <label>Aralık / Boşluk (cm)</label>
+            <input type="number" id="inGapCm" value="1.5" min="0" max="100" step="0.5" title="PNG'ler arası minimum boşluk (çakışmasız)" onchange="state.gapUserEdited=true; if(state.plan) generateNow(false)" />
+          </div>
+          <div class="field">
+            <label>Genel Motif Boyu (cm)</label>
+            <input type="number" id="inGlobalMotifCm" value="" min="0" max="200" step="0.5" placeholder="Oto" title="Boş bırakılırsa otomatik; tek tek karttan da cm girilebilir" onchange="if(state.plan) generateNow(false)" />
+          </div>
         </div>
         <div class="field">
           <label>Motif Yönü (Tersli-Düzlü)</label>
@@ -815,8 +836,21 @@ function renderMotifGrid() {
           <span class="q-badge ${qClass}" title="${m.width}×${m.height} px (300 DPI: ~${m.cm_at_300dpi} cm)">${qText}</span>
           <button class="role-chip ${isText ? "is-text" : ""}" title="Rol değiştir (Motif / Yazı)">${isText ? "Yazı" : "Motif"}</button>
         </div>
+        <div class="motif-cm-row" title="Bu PNG için özel baskı uzun kenar ölçüsü (cm) — boşsa Genel/Oto kullanılır">
+          <input type="number" class="motif-cm-input" min="0" max="200" step="0.5" placeholder="Oto" value="${m.target_cm > 0 ? m.target_cm : ""}" />
+          <span class="motif-cm-unit">cm</span>
+        </div>
       </div>
     `;
+    const cmInp = card.querySelector(".motif-cm-input");
+    cmInp.onclick = (e) => e.stopPropagation();
+    cmInp.onchange = async (e) => {
+      e.stopPropagation();
+      const v = parseFloat(cmInp.value || "0") || 0;
+      m.target_cm = v;
+      if (api()) await api().set_motif_size_cm(m.id, v);
+      if (state.plan && state.selectedIds.has(m.id)) generateNow(false);
+    };
     card.querySelector(".motif-del").onclick = async (e) => {
       e.stopPropagation();
       const res = await api().remove_motif(m.id);
@@ -1040,12 +1074,18 @@ async function generateNow(newSeed = false) {
   btn.disabled = true;
   setStatus(newSeed ? "Yeni desen varyasyonu üretiliyor..." : "AI Tasarım Yönetmeni deseni kurguluyor...", true);
   try {
+    const motifSizes = {};
+    state.motifs.forEach(m => { if (m.target_cm > 0) motifSizes[m.id] = m.target_cm; });
     const res = await api().generate_pattern({
       selected_ids: Array.from(state.selectedIds),
       prompt: document.getElementById("promptInput").value,
       width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
       height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
       dpi: getDpiValue(),
+      gap_cm: parseFloat(document.getElementById("inGapCm").value || "1.5"),
+      gap_cm_user: !!state.gapUserEdited,
+      global_motif_cm: parseFloat(document.getElementById("inGlobalMotifCm").value || "0") || 0,
+      motif_sizes_cm: motifSizes,
       upscale_mode: document.getElementById("inUpscaleMode").value,
       orientation_mode: document.getElementById("inOrientationMode").value,
       tile_2x2: state.tile2x2,
@@ -1121,6 +1161,8 @@ window.addEventListener("pywebviewready", async () => {
     document.getElementById("inDpiCustom").value = dpi;
     document.getElementById("dpiCustomRow").classList.add("show");
   }
+  document.getElementById("inGapCm").value = state.settings.gap_cm != null ? state.settings.gap_cm : 1.5;
+  document.getElementById("inGlobalMotifCm").value = state.settings.global_motif_cm > 0 ? state.settings.global_motif_cm : "";
   document.getElementById("inUpscaleMode").value = state.settings.upscale_mode || "auto";
   document.getElementById("inOrientationMode").value = state.settings.orientation_mode || "auto";
   document.getElementById("outDirShort").textContent = state.settings.output_dir || "";
