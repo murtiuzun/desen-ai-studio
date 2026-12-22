@@ -284,6 +284,7 @@
     font-size: 11px; font-weight: 600; cursor: pointer; text-align: left;
   }
   .cw-btn:hover { border-color: var(--accent); }
+  .cw-btn.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); color: #fff; }
   .cw-swatches { display: flex; gap: 2px; flex-shrink: 0; }
   .cw-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.28); }
   .cw-custom {
@@ -628,8 +629,8 @@
               </div>
               <div class="cw-grid" id="colorwayGrid"></div>
               <div class="cw-custom">
-                <label class="cw-pick"><span>Zemin</span><input type="color" id="cwBgPick" value="#f5f2eb" onchange="applyCustomColorway()" /></label>
-                <label class="cw-pick"><span>Motif Ton</span><input type="color" id="cwMotifPick" value="#1e293b" onchange="applyCustomColorway()" /></label>
+                <label class="cw-pick"><span>Zemin</span><input type="color" id="cwBgPick" value="#f5f2eb" onchange="applyCustomBgColor()" /></label>
+                <label class="cw-pick"><span>Motif Ton</span><input type="color" id="cwMotifPick" value="#1e293b" onchange="applyCustomMotifTint()" /></label>
               </div>
             </div>
           </div>
@@ -819,6 +820,8 @@
 const state = {
   settings: {},
   colorways: [],
+  activeColorwayId: "original",
+  origColors: null,
   motifs: [],
   selectedIds: new Set(),
   plan: null,
@@ -1351,72 +1354,123 @@ function renderColorwayPresets() {
   if (!grid) return;
   grid.innerHTML = "";
   for (const cw of state.colorways) {
+    if (cw.id === "original") continue; // Top-right "Orijinal" button handles reset cleanly -> symmetrical 2x3 grid
     const b = document.createElement("button");
-    b.className = "cw-btn";
-    const bgHex = cw.bg ? `rgb(${cw.bg[0]},${cw.bg[1]},${cw.bg[2]})` : "#e2e8f0";
-    const mtHex = cw.motif_tint ? `rgb(${cw.motif_tint[0]},${cw.motif_tint[1]},${cw.motif_tint[2]})` : "#38bdf8";
+    b.className = "cw-btn" + (state.activeColorwayId === cw.id ? " active" : "");
+    const bgHex = cw.bg || "#f5f2eb";
+    const mtHex = cw.motif_tint || "#38bdf8";
+    const title = cw.name || cw.label || cw.id;
     b.innerHTML = `
       <span class="cw-swatches">
         <span class="cw-dot" style="background:${bgHex}"></span>
         <span class="cw-dot" style="background:${mtHex}"></span>
       </span>
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cw.label}</span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${title}</span>
     `;
     b.onclick = () => applyColorwayPreset(cw);
     grid.appendChild(b);
   }
 }
 
-function hexToRgb(hex) {
-  const h = (hex || "#000000").replace("#", "");
-  return [parseInt(h.slice(0,2), 16) || 0, parseInt(h.slice(2,4), 16) || 0, parseInt(h.slice(4,6), 16) || 0];
-}
-
 async function applyColorwayPreset(cw) {
-  if (!state.plan) return;
+  if (!state.plan) {
+    toast("Önce bir desen üretin.");
+    return;
+  }
+  const title = cw.name || cw.label || cw.id;
   pushUndoSnapshot(captureSnapshot());
-  setStatus(`"${cw.label}" renk varyantı uygulanıyor...`, true);
-  const res = await api().apply_colorway({
-    bg_color: cw.bg,
-    motif_tint: cw.motif_tint,
-    width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
-    height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
-    view_mode: state.viewMode,
-  });
-  setStatus("Hazır.", false);
-  if (res && res.ok) {
-    applyPreviewResult(res);
-    toast(`Varyant uygulandı: ${cw.label}`);
+  state.activeColorwayId = cw.id;
+  renderColorwayPresets();
+  if (cw.bg) document.getElementById("cwBgPick").value = cw.bg;
+  if (cw.motif_tint) document.getElementById("cwMotifPick").value = cw.motif_tint;
+  setStatus(`"${title}" renk varyantı uygulanıyor...`, true);
+  try {
+    const res = await api().apply_colorway({
+      bg_color: cw.bg,
+      bg_color2: cw.bg2,
+      plaid_accent: cw.accent,
+      motif_tint: cw.motif_tint,
+      width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+      height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+      view_mode: state.viewMode,
+    });
+    if (res && res.ok) {
+      applyPreviewResult(res);
+      toast(`Varyant uygulandı: ${title}`);
+    } else {
+      toast((res && res.error) || "Varyant uygulanamadı.");
+    }
+  } finally {
+    setStatus("Hazır.", false);
   }
 }
 
-async function applyCustomColorway() {
+async function applyCustomBgColor() {
   if (!state.plan) return;
   pushUndoSnapshot(captureSnapshot());
-  const bg = hexToRgb(document.getElementById("cwBgPick").value);
-  const mt = hexToRgb(document.getElementById("cwMotifPick").value);
-  const res = await api().apply_colorway({
-    bg_color: bg,
-    motif_tint: mt,
-    width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
-    height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
-    view_mode: state.viewMode,
-  });
-  if (res && res.ok) applyPreviewResult(res);
+  state.activeColorwayId = "custom";
+  renderColorwayPresets();
+  const bgHex = document.getElementById("cwBgPick").value;
+  setStatus(`Zemin rengi (${bgHex}) uygulanıyor...`, true);
+  try {
+    const res = await api().apply_colorway({
+      bg_color: bgHex,
+      width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+      height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+      view_mode: state.viewMode,
+    });
+    if (res && res.ok) applyPreviewResult(res);
+  } finally {
+    setStatus("Hazır.", false);
+  }
+}
+
+async function applyCustomMotifTint() {
+  if (!state.plan) return;
+  pushUndoSnapshot(captureSnapshot());
+  state.activeColorwayId = "custom";
+  renderColorwayPresets();
+  const mtHex = document.getElementById("cwMotifPick").value;
+  setStatus(`Motif tonu (${mtHex}) uygulanıyor...`, true);
+  try {
+    const res = await api().apply_colorway({
+      motif_tint: mtHex,
+      width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+      height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+      view_mode: state.viewMode,
+    });
+    if (res && res.ok) applyPreviewResult(res);
+  } finally {
+    setStatus("Hazır.", false);
+  }
 }
 
 async function resetColorway() {
   if (!state.plan) return;
   pushUndoSnapshot(captureSnapshot());
-  const res = await api().apply_colorway({
+  state.activeColorwayId = "original";
+  renderColorwayPresets();
+  const payload = {
     motif_tint: null,
     width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
     height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
     view_mode: state.viewMode,
-  });
-  if (res && res.ok) {
-    applyPreviewResult(res);
-    toast("Orijinal motif renklerine dönüldü.");
+  };
+  if (state.origColors) {
+    payload.bg_color = state.origColors.bg_color;
+    payload.bg_color2 = state.origColors.bg_color2;
+    payload.plaid_accent = state.origColors.plaid_accent;
+    if (state.origColors.bg_color) document.getElementById("cwBgPick").value = state.origColors.bg_color;
+  }
+  setStatus("Orijinal renklere dönülüyor...", true);
+  try {
+    const res = await api().apply_colorway(payload);
+    if (res && res.ok) {
+      applyPreviewResult(res);
+      toast("Orijinal zemin ve motif renklerine dönüldü.");
+    }
+  } finally {
+    setStatus("Hazır.", false);
   }
 }
 
@@ -1486,6 +1540,14 @@ async function generateNow(newSeed = false) {
       return;
     }
     if (prevSnap) pushUndoSnapshot(prevSnap);
+    state.activeColorwayId = "original";
+    state.origColors = {
+      bg_color: res.plan.bg_color || "#F6F3EC",
+      bg_color2: res.plan.bg_color2 || "#1A2233",
+      plaid_accent: res.plan.plaid_accent || "#B51E2B",
+    };
+    if (res.plan.bg_color) document.getElementById("cwBgPick").value = res.plan.bg_color;
+    renderColorwayPresets();
     applyPreviewResult(res);
     setStatus(`Desen hazır (${res.placements.length} motif yerleşti • Hedef: ${res.canvas_px[0]}×${res.canvas_px[1]} px).`, false);
   } finally {

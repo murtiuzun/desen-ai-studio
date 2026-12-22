@@ -28,8 +28,10 @@ from upscale_engine import load_motif_rgba, prepare_motif_for_target_size
 Image.MAX_IMAGE_PIXELS = None
 
 
-def _hex_to_rgba(hx: str, alpha: int = 255) -> Tuple[int, int, int, int]:
-    hx = (hx or "#F6F3EC").strip().lstrip("#")
+def _hex_to_rgba(hx, alpha: int = 255) -> Tuple[int, int, int, int]:
+    if isinstance(hx, (list, tuple)) and len(hx) >= 3:
+        return (int(hx[0]), int(hx[1]), int(hx[2]), alpha)
+    hx = str(hx or "#F6F3EC").strip().lstrip("#")
     if len(hx) == 3:
         hx = "".join(c * 2 for c in hx)
     if len(hx) != 6:

@@ -30,8 +30,10 @@ COLORWAY_PRESETS: List[Dict] = [
 ]
 
 
-def _hex_to_rgb(hx: str) -> Tuple[int, int, int]:
-    hx = (hx or "#000000").strip().lstrip("#")
+def _hex_to_rgb(hx) -> Tuple[int, int, int]:
+    if isinstance(hx, (list, tuple)) and len(hx) >= 3:
+        return (int(hx[0]), int(hx[1]), int(hx[2]))
+    hx = str(hx or "#000000").strip().lstrip("#")
     if len(hx) == 3:
         hx = "".join(c * 2 for c in hx)
     if len(hx) != 6:
