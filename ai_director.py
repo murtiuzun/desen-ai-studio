@@ -257,10 +257,25 @@ def build_offline_plan(prompt: str, motifs: List[Dict], width_cm: float, height_
         motif_scale = 0.78
 
     rotation_mode = "natural"
-    if any(k in n for k in ("dik", "duz dursun", "donmesin", "tek yon")):
+    if any(k in n for k in ("tersli duzlu aynali", "aynali ters", "aynali")):
+        rotation_mode = "two_way_mirror"
+    elif any(k in n for k in ("tersli duzlu", "ters duz", "cift yon", "iki yon", "bas asagi", "180 derece")):
+        rotation_mode = "two_way"
+    elif any(k in n for k in ("4 yon", "dort yon", "90 derece")):
+        rotation_mode = "four_way"
+    elif any(k in n for k in ("sadece duz", "tek yon", "dik dursun", "duz dursun", "donmesin", "dik")):
         rotation_mode = "upright"
-    elif any(k in n for k in ("dinamik", "hareketli", "acili", "her yone", "serbest don")):
+    elif any(k in n for k in ("360", "her yone", "tam don", "serbest yon", "dinamik", "hareketli", "acili")):
         rotation_mode = "full360"
+
+    rot_label_map = {
+        "natural": "Doğal Açı",
+        "upright": "Tek Yön (Düz)",
+        "two_way": "Tersli-Düzlü (0°/180°)",
+        "two_way_mirror": "Tersli-Düzlü + Aynalı",
+        "four_way": "4 Yönlü (0°/90°/180°/270°)",
+        "full360": "Serbest 360°",
+    }
 
     upscale_hint = None
     if any(k in n for k in ("buyutme", "orijinal boyutta", "asla buyutme")):
@@ -279,7 +294,7 @@ def build_offline_plan(prompt: str, motifs: List[Dict], width_cm: float, height_
     }
     summary = (
         f"Plan: {garment_hint.title()} · {bg_label_map.get(bg_style, bg_style)} · "
-        f"Yoğunluk: {'Yoğun' if density=='high' else ('Ferah' if density=='low' else 'Dengeli')} · "
+        f"Yön: {rot_label_map.get(rotation_mode, rotation_mode)} · "
         f"{len(motifs)} seçili motif"
     )
 

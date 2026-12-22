@@ -165,13 +165,13 @@
   .motif-thumb-wrap {
     height: 78px; display: flex; align-items: center; justify-content: center; padding: 6px;
     background-image:
-      linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
-      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
-      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+      linear-gradient(45deg, #c6cedb 25%, transparent 25%),
+      linear-gradient(-45deg, #c6cedb 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #c6cedb 75%),
+      linear-gradient(-45deg, transparent 75%, #c6cedb 75%);
     background-size: 12px 12px;
     background-position: 0 0, 0 6px, 6px -6px, -6px 0;
-    background-color: var(--checker-b);
+    background-color: #dde3ed;
   }
   .motif-thumb-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
   .motif-check {
@@ -474,6 +474,17 @@
           <input type="number" id="inDpiCustom" value="250" min="72" max="1200" style="width:90px;padding:4px 7px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-input);color:var(--text)" onchange="updatePxHint()" />
         </div>
         <div class="field">
+          <label>Motif Yönü (Tersli-Düzlü)</label>
+          <select id="inOrientationMode" onchange="if(state.plan) generateNow(false)">
+            <option value="auto" selected>🤖 Komuta Göre (Otomatik)</option>
+            <option value="two_way">↕️ Tersli-Düzlü (0° / 180° — Çift Yön)</option>
+            <option value="two_way_mirror">🪞 Tersli-Düzlü + Aynalı</option>
+            <option value="four_way">🔄 4 Yönlü (0° / 90° / 180° / 270°)</option>
+            <option value="full360">🌀 Serbest 360° (Her Yöne Dağınık)</option>
+            <option value="upright">⬆️ Sadece Düz (Tek Yön / Dik)</option>
+          </select>
+        </div>
+        <div class="field">
           <label>Düşük Kaliteli PNG Koruması</label>
           <select id="inUpscaleMode">
             <option value="auto" selected>⚡ Otomatik GPU AI Upscale (Büyütme Gerekirse 4x Netleştir)</option>
@@ -528,6 +539,7 @@
           <button class="btn btn-sm" onclick="nudgeSelected('scale', 0.89)" title="Küçült">－</button>
           <button class="btn btn-sm" onclick="nudgeSelected('angle', -15)" title="Sola döndür">↺</button>
           <button class="btn btn-sm" onclick="nudgeSelected('angle', 15)" title="Sağa döndür">↻</button>
+          <button class="btn btn-sm" onclick="nudgeSelected('angle', 180)" title="180° Ters Çevir">↕ 180°</button>
           <button class="btn btn-sm" onclick="nudgeSelected('flip', 1)" title="Yatay çevir">⇄</button>
           <button class="btn btn-sm" style="color:var(--danger)" onclick="deleteSelectedPlacement()" title="Bu kopyayı sil">🗑️</button>
           <button class="btn btn-sm btn-ghost" onclick="clearSelectedPlacement()">✕</button>
@@ -1035,6 +1047,7 @@ async function generateNow(newSeed = false) {
       height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
       dpi: getDpiValue(),
       upscale_mode: document.getElementById("inUpscaleMode").value,
+      orientation_mode: document.getElementById("inOrientationMode").value,
       tile_2x2: state.tile2x2,
       new_seed: newSeed,
     });
@@ -1109,6 +1122,7 @@ window.addEventListener("pywebviewready", async () => {
     document.getElementById("dpiCustomRow").classList.add("show");
   }
   document.getElementById("inUpscaleMode").value = state.settings.upscale_mode || "auto";
+  document.getElementById("inOrientationMode").value = state.settings.orientation_mode || "auto";
   document.getElementById("outDirShort").textContent = state.settings.output_dir || "";
   updatePxHint();
   renderMotifGrid();

@@ -209,14 +209,41 @@ def generate_placements(
     if not graphic_motifs:
         graphic_motifs = list(motifs)
 
+    angle_counter = [0]
+
     def pick_angle(m: Dict) -> float:
-        if m.get("role") == "text":
-            return 0.0 if rot_mode == "upright" else round(rng.uniform(-9.0, 9.0), 1)
+        idx_c = angle_counter[0]
+        angle_counter[0] += 1
+        is_text = m.get("role") == "text"
+
         if rot_mode == "upright":
-            return round(rng.uniform(-8.0, 8.0), 1)
+            return 0.0 if is_text else round(rng.uniform(-6.0, 6.0), 1)
+        if rot_mode in ("two_way", "two_way_mirror"):
+            # Balanced 50/50 alternating 0° (düz) and 180° (ters) — true textile two-way repeat!
+            base = 0.0 if (idx_c % 2 == 0) else 180.0
+            jitter = rng.uniform(-7.0, 7.0) if is_text else rng.uniform(-14.0, 14.0)
+            return round((base + jitter) % 360.0, 1)
+        if rot_mode == "four_way":
+            # Crisp 0° / 90° / 180° / 270° four-way textile repeat
+            base = (idx_c % 4) * 90.0
+            jitter = rng.uniform(-5.0, 5.0) if is_text else rng.uniform(-10.0, 10.0)
+            return round((base + jitter) % 360.0, 1)
         if rot_mode == "full360":
             return round(rng.uniform(0.0, 360.0), 1)
+        # Default 'natural'
+        if is_text:
+            return round(rng.uniform(-9.0, 9.0), 1)
         return round(rng.uniform(-32.0, 32.0), 1)
+
+    def pick_flip(m: Dict, default_prob: float = 0.4) -> bool:
+        # Never horizontally mirror text (otherwise letters read backwards!)
+        if m.get("role") == "text":
+            return False
+        if rot_mode == "two_way_mirror":
+            return (angle_counter[0] % 2 == 1)
+        if rot_mode == "upright":
+            return False
+        return rng.random() < default_prob
 
     def clamp_size_frac(m: Dict, desired_frac: float) -> float:
         if upscale_mode == "no_enlarge" and not m.get("is_svg"):
@@ -290,7 +317,7 @@ def generate_placements(
             px = rng.uniform(0.18, 0.82)
             py = rng.uniform(0.42, 0.86)
             sf = rng.uniform(0.16, 0.26) * scale_mult
-            add_item(m, px, py, sf, pick_angle(m), False, False, rng.random() < 0.4 and m.get("role") != "text")
+            add_item(m, px, py, sf, pick_angle(m), False, False, pick_flip(m, 0.4))
         return placements
 
     # --- MODE 3: BORDER BOTTOM (Etek Ucu / Kenar Metraj — horizontal seamless only!) ---
@@ -313,7 +340,7 @@ def generate_placements(
                 py = rng.uniform(y_min, y_max)
                 sf = rng.uniform(s_min, s_max) * scale_mult
                 ang = pick_angle(m)
-                add_item(m, px, py, sf, ang, True, False, rng.random() < 0.4 and m.get("role") != "text")
+                add_item(m, px, py, sf, ang, True, False, pick_flip(m, 0.4))
         return placements
 
     # --- MODE 4: SEAMLESS GRID / HALF-DROP / TOSS (True 4-Edge Seamless Metraj!) ---
@@ -328,7 +355,7 @@ def generate_placements(
                 idx += 1
                 px = (c + 0.5) / cols
                 py = (r + 0.5) / rows
-                add_item(m, px, py, base_sf, 0.0 if rot_mode == "upright" else pick_angle(m), True, True, False)
+                add_item(m, px, py, base_sf, pick_angle(m), True, True, pick_flip(m, 0.0))
         return placements
 
     if layout == "seamless_half_drop":
@@ -346,7 +373,7 @@ def generate_placements(
                 px = ((c + 0.5) / cols + jx) % 1.0
                 py = ((r + 0.5) / rows + y_shift + jy) % 1.0
                 sf = base_sf * rng.uniform(0.84, 1.15)
-                add_item(m, px, py, sf, pick_angle(m), True, True, rng.random() < 0.45 and m.get("role") != "text")
+                add_item(m, px, py, sf, pick_angle(m), True, True, pick_flip(m, 0.45))
         return placements
 
     # Default: seamless_toss (Collision-Free Toroidal Poisson Distribution!)

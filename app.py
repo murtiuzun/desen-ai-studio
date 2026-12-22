@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "height_cm": 50.0,
     "dpi": 300,
     "upscale_mode": "auto",  # "auto" | "no_enlarge"
+    "orientation_mode": "auto",  # "auto" | "two_way" | "two_way_mirror" | "four_way" | "full360" | "upright"
     "theme": "dark",
     "gemini_api_key": "",
     "use_ollama": True,
@@ -302,6 +303,7 @@ class DesenStudioBridge:
         height_cm = max(5.0, min(500.0, float(payload.get("height_cm") or self._settings.get("height_cm", 50.0))))
         dpi = max(72, min(1200, int(payload.get("dpi") or self._settings.get("dpi", 300))))
         upscale_mode = str(payload.get("upscale_mode") or self._settings.get("upscale_mode", "auto"))
+        orientation_mode = str(payload.get("orientation_mode") or self._settings.get("orientation_mode", "auto"))
         tile_2x2 = bool(payload.get("tile_2x2", False))
         new_seed = bool(payload.get("new_seed", False))
 
@@ -314,6 +316,7 @@ class DesenStudioBridge:
         self._settings["height_cm"] = height_cm
         self._settings["dpi"] = dpi
         self._settings["upscale_mode"] = upscale_mode
+        self._settings["orientation_mode"] = orientation_mode
         _save_settings(self._settings)
 
         seed = random.randint(1000, 999999) if (new_seed or not self._current_placements or prompt != self._last_prompt) else self._last_seed
@@ -328,6 +331,21 @@ class DesenStudioBridge:
             gemini_api_key=str(self._settings.get("gemini_api_key", "")),
             use_ollama=bool(self._settings.get("use_ollama", True)),
         )
+        if orientation_mode != "auto":
+            plan["rotation_mode"] = orientation_mode
+            rot_labels = {
+                "upright": "Tek Yön (Düz)",
+                "two_way": "Tersli-Düzlü (0°/180°)",
+                "two_way_mirror": "Tersli-Düzlü + Aynalı",
+                "four_way": "4 Yönlü (0°/90°/180°/270°)",
+                "full360": "Serbest 360°",
+            }
+            if "Yön:" in plan.get("summary", ""):
+                parts = plan["summary"].split("·")
+                plan["summary"] = "·".join(
+                    f" Yön: {rot_labels.get(orientation_mode, orientation_mode)} " if "Yön:" in pt else pt
+                    for pt in parts
+                )
         placements = generate_placements(
             motifs=selected_motifs,
             plan=plan,
