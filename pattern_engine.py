@@ -22,6 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from psd_writer import PsdLayerSpec, write_psd_or_psb
+from pro_tools import apply_shade_preserving_tint, export_color_separated_psd, render_fabric_mockup
 from upscale_engine import load_motif_rgba, prepare_motif_for_target_size
 
 Image.MAX_IMAGE_PIXELS = None
@@ -781,8 +782,10 @@ def render_preview(
     height_cm: float,
     preview_max_px: int = 920,
     tile_2x2: bool = False,
+    view_mode: str = "",
 ) -> Dict:
-    """Fast high-clarity interactive preview (1x1 or 2x2 Metraj Repeat Verification)."""
+    """Fast high-clarity interactive preview (1x1, 2x2 Metraj, Shaded Fabric Drape, or T-Shirt Mockup)."""
+    eff_mode = view_mode or ("2x2" if tile_2x2 else "1x1")
     aspect = width_cm / max(1.0, height_cm)
     if aspect >= 1.0:
         pw = preview_max_px
@@ -799,6 +802,7 @@ def render_preview(
     if overlay_im is not None:
         canvas.alpha_composite(overlay_im)
 
+    motif_tint = plan.get("motif_tint")
     # Load each unique motif once for preview speed
     loaded: Dict[str, Image.Image] = {}
     ref_dim = min(pw, ph)
@@ -806,7 +810,10 @@ def render_preview(
         mpath = Path(p["path"])
         key = str(mpath)
         if key not in loaded:
-            loaded[key] = load_motif_rgba(mpath, svg_target_px=768)
+            base = load_motif_rgba(mpath, svg_target_px=768)
+            if motif_tint:
+                base = apply_shade_preserving_tint(base, motif_tint)
+            loaded[key] = base
         base_im = loaded[key]
         ow, oh = base_im.size
         target_long = max(16, int(round(float(p["size_frac"]) * ref_dim)))
@@ -817,8 +824,17 @@ def render_preview(
         resized = base_im.resize((tw, th), Image.Resampling.LANCZOS)
         _render_single_placement_onto(canvas, resized, p, pw, ph)
 
+    if eff_mode in ("fabric", "tshirt"):
+        mk = render_fabric_mockup(canvas, width_cm, height_cm, mode=eff_mode)
+        return {
+            **mk,
+            "canvas_w": pw,
+            "canvas_h": ph,
+            "view_mode": eff_mode,
+        }
+
     out_im = canvas
-    if tile_2x2:
+    if eff_mode == "2x2":
         half_w, half_h = max(128, pw // 2), max(128, ph // 2)
         small = canvas.resize((half_w, half_h), Image.Resampling.LANCZOS)
         tiled = Image.new("RGBA", (half_w * 2, half_h * 2), (0, 0, 0, 0))
@@ -837,6 +853,7 @@ def render_preview(
         "preview_h": out_im.height,
         "canvas_w": pw,
         "canvas_h": ph,
+        "view_mode": eff_mode,
     }
 
 
@@ -850,6 +867,7 @@ def export_full_resolution(
     base_name: str,
     fmt: str = "psd",
     upscale_mode: str = "auto",
+    sep_colors: int = 6,
     progress_cb=None,
 ) -> Dict:
     """
@@ -921,6 +939,7 @@ def export_full_resolution(
         req_long = max(24, int(round(float(p["size_frac"]) * ref_dim)))
         max_req_per_path[sp] = max(max_req_per_path.get(sp, 0), req_long)
 
+    motif_tint = plan.get("motif_tint")
     master_cache: Dict[str, Tuple[Image.Image, bool]] = {}
     for sp, req_long in max_req_per_path.items():
         mp = Path(sp)
@@ -929,9 +948,12 @@ def export_full_resolution(
             mw, mh = req_long, max(12, int(round(req_long * oh / max(1, ow))))
         else:
             mh, mw = req_long, max(12, int(round(req_long * ow / max(1, oh))))
-        master_cache[sp] = prepare_motif_for_target_size(
+        m_im, w_up = prepare_motif_for_target_size(
             mp, mw, mh, upscale_mode=upscale_mode, progress_cb=progress_cb
         )
+        if motif_tint:
+            m_im = apply_shade_preserving_tint(m_im, motif_tint)
+        master_cache[sp] = (m_im, w_up)
 
     total = len(placements)
     for idx, p in enumerate(placements, start=1):
@@ -1015,6 +1037,18 @@ def export_full_resolution(
 
     safe_stem = "".join(c if (c.isalnum() or c in " -_") else "_" for c in base_name).strip() or "Desen_AI"
     dim_tag = f"{int(round(width_cm))}x{int(round(height_cm))}cm_{dpi}dpi"
+
+    if fmt == "colorsep_psd":
+        return export_color_separated_psd(
+            flat_rgba=flat_canvas,
+            width_cm=width_cm,
+            height_cm=height_cm,
+            dpi=dpi,
+            out_dir=out_dir,
+            base_name=safe_stem,
+            num_colors=sep_colors,
+            progress_cb=progress_cb,
+        )
 
     if fmt == "psd":
         if progress_cb:

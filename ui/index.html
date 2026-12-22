@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Desen AI Studio v1.0</title>
+<title>Desen AI Studio v2.0 PRO</title>
 <style>
   :root {
     --bg: #0c0f16;
@@ -185,8 +185,14 @@
     border: none; background: rgba(15, 23, 42, 0.78); color: #cbd5e1; cursor: pointer;
     font-size: 11px; display: none; align-items: center; justify-content: center;
   }
-  .motif-card:hover .motif-del { display: flex; }
+  .motif-bg-btn {
+    position: absolute; top: 4px; right: 25px; width: 18px; height: 18px; border-radius: 50%;
+    border: none; background: rgba(15, 23, 42, 0.80); color: #7dd3fc; cursor: pointer;
+    font-size: 10px; display: none; align-items: center; justify-content: center;
+  }
+  .motif-card:hover .motif-del, .motif-card:hover .motif-bg-btn { display: flex; }
   .motif-del:hover { background: var(--danger); color: #fff; }
+  .motif-bg-btn:hover { background: var(--accent); color: #05131f; }
   .motif-meta { padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 3px; }
   .motif-name { font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .motif-badges { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
@@ -242,18 +248,88 @@
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
   .plan-summary {
-    font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56%;
+    font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 7px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 36%; min-width: 140px;
   }
   .plan-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
+  .toolbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
   .seg-group {
     display: inline-flex; background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; padding: 2px;
   }
   .seg-btn {
-    border: none; background: transparent; color: var(--text-muted); padding: 4px 10px;
-    border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    border: none; background: transparent; color: var(--text-muted); padding: 4px 8px;
+    border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
   .seg-btn.active { background: var(--accent); color: #05131f; }
+  .icon-tool {
+    padding: 4px 7px; font-size: 12px; min-width: 28px;
+  }
+  .icon-tool.active {
+    background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: var(--accent);
+  }
+
+  /* COLORWAY POPOVER (PRO, UNCLUTTERED) */
+  .pop-wrap { position: relative; }
+  .colorway-pop {
+    display: none; position: absolute; right: 0; top: 34px; width: 292px; z-index: 65;
+    background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 12px; flex-direction: column; gap: 10px;
+  }
+  .pop-wrap.open .colorway-pop { display: flex; }
+  .pop-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; }
+  .cw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .cw-btn {
+    display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--text);
+    font-size: 11px; font-weight: 600; cursor: pointer; text-align: left;
+  }
+  .cw-btn:hover { border-color: var(--accent); }
+  .cw-swatches { display: flex; gap: 2px; flex-shrink: 0; }
+  .cw-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.28); }
+  .cw-custom {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+  }
+  .cw-pick { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--text-muted); }
+  .cw-pick input[type="color"] {
+    width: 28px; height: 22px; border: 1px solid var(--border-strong); border-radius: 5px;
+    background: transparent; cursor: pointer; padding: 0;
+  }
+
+  /* LIVE CM RULER OVERLAY */
+  .ruler-top, .ruler-left {
+    display: none; position: absolute; pointer-events: none; z-index: 14;
+    background: rgba(12, 15, 22, 0.80); backdrop-filter: blur(4px);
+  }
+  .canvas-frame.show-rulers .ruler-top, .canvas-frame.show-rulers .ruler-left { display: block; }
+  .ruler-top { top: 0; left: 20px; right: 0; height: 20px; border-bottom: 1px solid rgba(56,189,248,0.45); }
+  .ruler-left { top: 20px; left: 0; bottom: 0; width: 20px; border-right: 1px solid rgba(56,189,248,0.45); }
+  .ruler-corner {
+    display: none; position: absolute; top: 0; left: 0; width: 20px; height: 20px; z-index: 15;
+    background: rgba(12, 15, 22, 0.92); color: var(--accent); font-size: 8.5px; font-weight: 700;
+    align-items: center; justify-content: center; border-right: 1px solid rgba(56,189,248,0.45); border-bottom: 1px solid rgba(56,189,248,0.45);
+  }
+  .canvas-frame.show-rulers .ruler-corner { display: flex; }
+  .r-tick-h {
+    position: absolute; bottom: 0; border-left: 1px solid rgba(148,163,184,0.65); height: 7px;
+    font-size: 8.5px; color: #cbd5e1; padding-left: 2px; line-height: 9px; white-space: nowrap;
+  }
+  .r-tick-v {
+    position: absolute; right: 0; border-top: 1px solid rgba(148,163,184,0.65); width: 7px;
+    font-size: 8px; color: #cbd5e1; line-height: 9px; padding-top: 1px; padding-right: 2px;
+  }
+
+  /* UPWARD EXPORT DROPDOWN */
+  .dropup-wrap { position: relative; }
+  .dropup-menu {
+    display: none; position: absolute; right: 0; bottom: 34px; min-width: 245px; z-index: 70;
+    background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 10px;
+    box-shadow: var(--shadow); padding: 6px;
+  }
+  .dropup-wrap.open .dropup-menu { display: block; }
+  .status-pill {
+    cursor: pointer; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: rgba(56,189,248,0.12); color: var(--accent); border: 1px solid rgba(56,189,248,0.25);
+  }
 
   /* INTERACTIVE CANVAS VIEWPORT */
   .canvas-viewport {
@@ -393,7 +469,7 @@
     <div class="brand">
       <img id="appLogo" alt="Logo" />
       <span class="brand-title">Desen AI Studio</span>
-      <span class="brand-badge">v1.0 • 300 DPI Kayıpsız</span>
+      <span class="brand-badge">v2.0 PRO • 300 DPI Kayıpsız</span>
     </div>
     <nav class="menus">
       <div class="menu-wrap" id="mSecenekler">
@@ -440,10 +516,10 @@
           <button class="btn btn-sm" style="flex:1" onclick="pickFolder()">+ Klasör</button>
         </div>
         <div class="sel-bar">
-          <span>İstediğin motiflere tıkla seç</span>
+          <span>Motiflere tıkla seç</span>
           <div>
             <button class="link-btn" onclick="selectAll()">Tümü</button> ·
-            <button class="link-btn" onclick="selectNone()">Seçimi Kaldır</button> ·
+            <button class="link-btn" onclick="selectNone()">Kaldır</button> ·
             <button class="link-btn" style="color:var(--danger)" onclick="clearAll()">Temizle</button>
           </div>
         </div>
@@ -506,13 +582,6 @@
             <option value="upright">⬆️ Sadece Düz (Tek Yön / Dik)</option>
           </select>
         </div>
-        <div class="field">
-          <label>Düşük Kaliteli PNG Koruması</label>
-          <select id="inUpscaleMode">
-            <option value="auto" selected>⚡ Otomatik GPU AI Upscale (Büyütme Gerekirse 4x Netleştir)</option>
-            <option value="no_enlarge">🔒 Asla Büyütme (Sadece Orijinal Net Boyutta Yerleştir)</option>
-          </select>
-        </div>
         <div class="px-hint">
           <span id="pxHintText">5906 × 5906 px</span>
           <span id="outDirShort" style="max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
@@ -527,14 +596,35 @@
           <span class="plan-dot" id="planDot" style="background:var(--text-muted)"></span>
           <span id="planSummaryText">Henüz desen üretilmedi — sol havuzdan motif seçip aşağıya ne istediğini yaz.</span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px">
+        <div class="toolbar-right">
           <div class="seg-group">
-            <button class="seg-btn active" id="btnTile1" onclick="setTileMode(false)">1×1 Tekil</button>
-            <button class="seg-btn" id="btnTile2" onclick="setTileMode(true)">2×2 Metraj Kontrol</button>
+            <button class="seg-btn active" id="btnView1x1" onclick="setViewMode('1x1')" title="Tekil raport görünümü ve sürükle-bırak düzenleme">1×1</button>
+            <button class="seg-btn" id="btnView2x2" onclick="setViewMode('2x2')" title="2×2 metraj ek yeri kontrolü">2×2</button>
+            <button class="seg-btn" id="btnViewFabric" onclick="setViewMode('fabric')" title="Canlı gölgeli kumaş dökümü önizlemesi">🧵 Kumaş</button>
+            <button class="seg-btn" id="btnViewTshirt" onclick="setViewMode('tshirt')" title="Canlı tişört üstü baskı mockup önizlemesi">👕 Tişört</button>
           </div>
-          <button class="btn btn-sm btn-ghost" onclick="adjustZoom(-0.15)">−</button>
-          <button class="btn btn-sm btn-ghost" onclick="resetZoom()">Sığdır</button>
-          <button class="btn btn-sm btn-ghost" onclick="adjustZoom(0.15)">+</button>
+
+          <div class="pop-wrap" id="popColorway">
+            <button class="btn btn-sm" id="btnColorway" onclick="togglePopover('popColorway')" title="Tek tık tekstil renk varyantları (CIE-LAB gölge korumalı)" disabled>🎨 Varyant</button>
+            <div class="colorway-pop">
+              <div class="pop-title">
+                <span>Tekstil Renk Varyantları</span>
+                <button class="link-btn" onclick="resetColorway()">Orijinal</button>
+              </div>
+              <div class="cw-grid" id="colorwayGrid"></div>
+              <div class="cw-custom">
+                <label class="cw-pick"><span>Zemin</span><input type="color" id="cwBgPick" value="#f5f2eb" onchange="applyCustomColorway()" /></label>
+                <label class="cw-pick"><span>Motif Ton</span><input type="color" id="cwMotifPick" value="#1e293b" onchange="applyCustomColorway()" /></label>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-sm btn-ghost icon-tool" id="btnRuler" onclick="toggleRuler()" title="Canlı cm cetvelini aç/kapat (1×1)">📏</button>
+          <button class="btn btn-sm btn-ghost icon-tool" id="btnUndo" onclick="undoAction()" title="Geri Al (Ctrl+Z)" disabled>↶</button>
+          <button class="btn btn-sm btn-ghost icon-tool" id="btnRedo" onclick="redoAction()" title="İleri Al (Ctrl+Y)" disabled>↷</button>
+          <button class="btn btn-sm btn-ghost icon-tool" onclick="adjustZoom(-0.15)" title="Uzaklaştır">−</button>
+          <button class="btn btn-sm btn-ghost icon-tool" onclick="resetZoom()" title="Ekrana sığdır">⊞</button>
+          <button class="btn btn-sm btn-ghost icon-tool" onclick="adjustZoom(0.15)" title="Yakınlaştır">+</button>
         </div>
       </div>
 
@@ -544,12 +634,15 @@
           <h2>Doğal Türkçe Yaz, Kayıpsız Desen Üret</h2>
           <p>
             Sol taraftan seçtiğin <strong>PNG / SVG / Yazı</strong> görsellerinin kalitesi bozulmadan;
-            <em>ekoseli metraj, kenar bordür, tişört baskısı, etek veya şort deseni</em> olarak
-            <strong>150–300 DPI katmanlı Adobe Photoshop (.PSD)</strong> çıktısı al.
+            <em>zincirleme, ekoseli metraj, kenar bordür veya tişört baskısı</em> üret —
+            <strong>canlı kumaş/tişört mockup, renk varyantı ve 300 DPI katmanlı .PSD</strong> al.
           </p>
         </div>
         <div class="canvas-frame" id="canvasFrame" style="display:none">
           <img id="previewImg" alt="Desen Önizleme" />
+          <div class="ruler-corner">cm</div>
+          <div class="ruler-top" id="rulerTop"></div>
+          <div class="ruler-left" id="rulerLeft"></div>
           <div class="tile-grid-lines" id="tileGridLines"></div>
           <div class="canvas-overlay" id="canvasOverlay"></div>
         </div>
@@ -590,10 +683,19 @@
             <button class="chip" onclick="useSample('Metrajı olmayan tişört ön göğüs baskısı yap, yazı ortada çiçekler etrafında, siyah zemin')">Tişört Baskısı</button>
           </div>
           <div class="export-btns">
-            <button class="btn btn-sm" id="btnVary" onclick="generateNow(true)" disabled>🎲 Yeni Varyasyon</button>
-            <button class="btn btn-sm btn-ps" id="btnExportPsd" onclick="exportNow('psd', true)" disabled>🎨 Photoshop'a Aktar (.PSD)</button>
-            <button class="btn btn-sm" id="btnExportPng" onclick="exportNow('png', false)" disabled>💾 PNG</button>
-            <button class="btn btn-sm" id="btnExportTif" onclick="exportNow('tif', false)" disabled>💾 TIF</button>
+            <button class="btn btn-sm" id="btnVary" onclick="generateNow(true)" disabled>🎲 Varyasyon</button>
+            <button class="btn btn-sm btn-ps" id="btnExportPsd" onclick="exportNow('psd', true)" disabled>🎨 Photoshop (.PSD)</button>
+            <div class="dropup-wrap" id="exportDropup">
+              <button class="btn btn-sm" id="btnExportMore" onclick="toggleDropup('exportDropup')" disabled>💾 Diğer ▾</button>
+              <div class="dropup-menu">
+                <button class="dd-item" onclick="closeMenus(); exportNow('colorsep_psd', true, 6)"><span>🌈 Renk Ayrımı PSD (6 Renk)</span><span style="font-size:10px;color:var(--accent)">Empirme</span></button>
+                <button class="dd-item" onclick="closeMenus(); exportNow('colorsep_psd', true, 8)"><span>🌈 Renk Ayrımı PSD (8 Renk)</span><span style="font-size:10px;color:var(--accent)">Rotasyon</span></button>
+                <div class="dd-sep"></div>
+                <button class="dd-item" onclick="closeMenus(); exportNow('png', false)"><span>🖼️ PNG (Baskıya Hazır)</span></button>
+                <button class="dd-item" onclick="closeMenus(); exportNow('tif', false)"><span>🖼️ TIF (LZW Kayıpsız)</span></button>
+                <button class="dd-item" onclick="closeMenus(); exportNow('jpg', false)"><span>🖼️ JPG (Yüksek Kalite)</span></button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -605,7 +707,10 @@
       <div class="spinner" id="statusSpinner"></div>
       <span id="statusText">Hazır — PNG/SVG motiflerinizi ekleyip seçin ve Türkçe desen komutunuzu yazın.</span>
     </div>
-    <span>© 2026 MurtiUzun • Desen AI Studio</span>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="status-pill" id="upscaleStatusPill" onclick="openModal('settingsModal')" title="Kalite koruma ayarını değiştirmek için tıkla">⚡ AI 4x Koruma</span>
+      <span>© 2026 MurtiUzun • Desen AI Studio v2.0 PRO</span>
+    </div>
   </footer>
 </div>
 
@@ -623,6 +728,13 @@
           <input type="text" id="setOutDir" readonly />
           <button class="btn btn-sm" onclick="pickOutDir()">Seç</button>
         </div>
+      </div>
+      <div class="field">
+        <label>Düşük Kaliteli PNG Koruması</label>
+        <select id="setUpscaleMode">
+          <option value="auto">⚡ Otomatik GPU AI Upscale (Büyütme Gerekirse 4x Netleştir)</option>
+          <option value="no_enlarge">🔒 Asla Büyütme (Sadece Orijinal Net Boyutta Yerleştir)</option>
+        </select>
       </div>
       <div class="field">
         <label>İsteğe Bağlı Gemini API Anahtarı (Boş bırakılırsa %100 çevrimdışı yerel Türkçe motor çalışır)</label>
@@ -653,10 +765,10 @@
       <button class="btn btn-sm btn-ghost" onclick="closeModal('guideModal')">✕</button>
     </div>
     <div class="modal-body">
-      <p><strong>1. Motifleri Yükle &amp; Seç:</strong> Sol panelden klasör veya çoklu dosya ile 30+ PNG/SVG yükle, deseninde kullanmak istediklerine tıklayarak işaretle. Yazı PNG'leri otomatik algılanır (istersen kart üzerindeki etikete tıklayıp <em>Motif/Yazı</em> değiştirebilirsin).</p>
-      <p><strong>2. Türkçe Komut Yaz:</strong> Alt kutuya doğal Türkçe cümle yaz — örneğin: <em>"lacivert zeminli ince ekoseli metraj desen yap"</em>, <em>"etek ucu bordür"</em>, <em>"tişört ön göğüs baskısı, yazı ortada"</em>, <em>"pötikare üstüne küçük çiçekler"</em>.</p>
-      <p><strong>3. İnce Ayar &amp; 2×2 Kontrol:</strong> Önizlemede <strong>2×2 Metraj Kontrol</strong> ile ek yerlerini gör; 1×1 görünümde herhangi bir motife tıklayıp fareyle sürükleyerek yerini, açısını veya boyutunu ince ayarlayabilirsin.</p>
-      <p><strong>4. Photoshop'a Katmanlı Aktar:</strong> 100 / 150 / 200 / 300 / 600 DPI seçip <strong>Photoshop'a Aktar (.PSD)</strong> butonuna bas. Zemin, ekose dokusu ve her motif kendi ayrı katmanında Adobe Photoshop'ta açılır.</p>
+      <p><strong>1. Motifleri Yükle &amp; Hazırla:</strong> Sol panelden klasör veya çoklu dosya ile PNG/SVG yükle. Beyaz zeminli bir görsel geldiyse kartın üzerine gelip <strong>✂</strong> simgesiyle tek tıkla arka planını şeffaflaştır. Her karta ayrı <em>cm</em> ölçüsü girebilir, rolünü (<em>Motif / ⛓️ Zincir / Yazı</em>) değiştirebilirsin.</p>
+      <p><strong>2. Türkçe Komut Yaz:</strong> Alt kutuya doğal Türkçe yaz — örn: <em>"çapraz zincirleme metraj desen yap"</em>, <em>"baklava zincir kafes"</em>, <em>"klasik ekoseli metraj"</em>, <em>"etek ucu bordür"</em> veya <em>"tişört ön baskı"</em>.</p>
+      <p><strong>3. Canlı Kumaş, Tişört &amp; Varyant:</strong> Üst çubuktan <strong>1×1 / 2×2 / 🧵 Kumaş / 👕 Tişört</strong> görünümlerini anında değiştir, <strong>🎨 Varyant</strong> ile gölge korumalı (CIE-LAB) renk alternatifleri üret, <strong>📏</strong> ile cm cetvelini aç ve <strong>Ctrl+Z / Ctrl+Y</strong> ile hamlelerini geri al.</p>
+      <p><strong>4. Photoshop &amp; Renk Ayrımı PSD:</strong> <strong>Photoshop (.PSD)</strong> ile her motifi ayrı katmanda aktar veya <strong>💾 Diğer ▾ → Renk Ayrımı PSD (6/8 Renk)</strong> ile rotasyon/empirme baskıya hazır spot renk katmanlarını tek tıkla oluştur.</p>
     </div>
     <div class="modal-foot">
       <button class="btn btn-sm btn-primary" onclick="closeModal('guideModal')">Anladım</button>
@@ -672,9 +784,9 @@
       <button class="btn btn-sm btn-ghost" onclick="closeModal('aboutModal')">✕</button>
     </div>
     <div class="modal-body">
-      <p><strong>Desen AI Studio v1.0</strong> — Tekstil Desinatörleri için Yapay Zekâ Destekli Kayıpsız Metraj, Ekose, Bordür ve Placement Desen Stüdyosu.</p>
+      <p><strong>Desen AI Studio v2.0 PRO</strong> — Tekstil Desinatörleri için Yapay Zekâ Destekli Kayıpsız Metraj, Zincirleme, Ekose, Bordür, Varyant ve Renk Ayrımı Stüdyosu.</p>
       <p><strong>Geliştirici &amp; Hak Sahibi:</strong> © 2026 MurtiUzun (MURTİ UZUN). Tüm telif ve kullanım hakları geliştiricisine aittir.</p>
-      <p style="font-size:12px;color:var(--text-muted)">Özellikler: 100–600 DPI Katmanlı Adobe Photoshop .PSD/.PSB Yazıcı • RTX CUDA Real-ESRGAN 4x Şeffaflık Korumalı AI Upscaler • Dual-Matte SVG Vektör Motoru • 300 DPI Prosedürel Dokuma Ekose &amp; Pötikare Üretici.</p>
+      <p style="font-size:12px;color:var(--text-muted)">Özellikler: 100–600 DPI Katmanlı Adobe Photoshop .PSD/.PSB Yazıcı • CIE-LAB Spot Renk Ayrımı PSD (Rotasyon/Empirme) • Gölge Korumalı LAB Renk Varyantı • Canlı Kumaş &amp; Tişört Mockup • RTX CUDA Real-ESRGAN 4x Şeffaflık Korumalı AI Upscaler • Dual-Matte SVG Vektör Motoru.</p>
     </div>
     <div class="modal-foot">
       <button class="btn btn-sm btn-primary" onclick="closeModal('aboutModal')">Kapat</button>
@@ -687,12 +799,16 @@
 <script>
 const state = {
   settings: {},
+  colorways: [],
   motifs: [],
   selectedIds: new Set(),
   plan: null,
   placements: [],
   activePlacementId: null,
-  tile2x2: false,
+  viewMode: "1x1",  // "1x1" | "2x2" | "fabric" | "tshirt"
+  showRuler: false,
+  undoStack: [],
+  redoStack: [],
   zoom: 1.0,
   previewW: 0,
   previewH: 0,
@@ -721,8 +837,7 @@ window.onStudioStatus = (payload) => {
 
 window.onExportComplete = (res) => {
   document.getElementById("btnExportPsd").disabled = false;
-  document.getElementById("btnExportPng").disabled = false;
-  document.getElementById("btnExportTif").disabled = false;
+  document.getElementById("btnExportMore").disabled = false;
   if (!res || !res.ok) {
     toast("Hata: " + ((res && res.error) || "Dışa aktarım başarısız"), 5500);
     setStatus("Dışa aktarım hatası.", false);
@@ -753,12 +868,36 @@ function toggleMenu(id) {
   closeMenus();
   if (!was) el.classList.add("open");
 }
-function closeMenus() { document.querySelectorAll(".menu-wrap").forEach(m => m.classList.remove("open")); }
-document.addEventListener("click", (e) => { if (!e.target.closest(".menu-wrap")) closeMenus(); });
+function togglePopover(id) {
+  const el = document.getElementById(id);
+  const was = el.classList.contains("open");
+  closeMenus();
+  if (!was) el.classList.add("open");
+}
+function toggleDropup(id) {
+  const el = document.getElementById(id);
+  const was = el.classList.contains("open");
+  closeMenus();
+  if (!was) el.classList.add("open");
+}
+function closeMenus() {
+  document.querySelectorAll(".menu-wrap, .pop-wrap, .dropup-wrap").forEach(m => m.classList.remove("open"));
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".menu-wrap") && !e.target.closest(".pop-wrap") && !e.target.closest(".dropup-wrap")) closeMenus();
+});
+
+function updateUpscalePill() {
+  const mode = state.settings.upscale_mode || "auto";
+  const pill = document.getElementById("upscaleStatusPill");
+  if (!pill) return;
+  pill.textContent = mode === "no_enlarge" ? "🔒 Orijinal Boyut Kilidi" : "⚡ AI 4x Koruma";
+}
 
 function openModal(id) {
   if (id === "settingsModal") {
     document.getElementById("setOutDir").value = state.settings.output_dir || "";
+    document.getElementById("setUpscaleMode").value = state.settings.upscale_mode || "auto";
     document.getElementById("setGeminiKey").value = state.settings.gemini_api_key || "";
     document.getElementById("setUseOllama").checked = state.settings.use_ollama !== false;
   }
@@ -768,11 +907,13 @@ function closeModal(id) { document.getElementById(id).classList.remove("show"); 
 
 async function saveSettingsModal() {
   const res = await api().save_settings({
+    upscale_mode: document.getElementById("setUpscaleMode").value,
     gemini_api_key: document.getElementById("setGeminiKey").value.trim(),
     use_ollama: document.getElementById("setUseOllama").checked,
   });
   if (res && res.ok) {
     state.settings = res.settings;
+    updateUpscalePill();
     closeModal("settingsModal");
     toast("Ayarlar kaydedildi.");
   }
@@ -831,8 +972,10 @@ function renderMotifGrid() {
     const roleCls = isText ? "is-text" : (isChain ? "is-chain" : "");
     const roleLbl = isText ? "Yazı" : (isChain ? "⛓️ Zincir" : "Motif");
 
+    const bgBtnHtml = m.is_svg ? "" : `<button class="motif-bg-btn" title="Tek tık beyaz arka planı şeffaf yap">✂</button>`;
     card.innerHTML = `
       <div class="motif-check">${isSel ? "✓" : ""}</div>
+      ${bgBtnHtml}
       <button class="motif-del" title="Havuzdan çıkar">×</button>
       <div class="motif-thumb-wrap"><img src="${m.thumb}" alt="" /></div>
       <div class="motif-meta">
@@ -847,6 +990,24 @@ function renderMotifGrid() {
         </div>
       </div>
     `;
+    const bgBtn = card.querySelector(".motif-bg-btn");
+    if (bgBtn) {
+      bgBtn.onclick = async (e) => {
+        e.stopPropagation();
+        setStatus(`"${m.stem}" beyaz arka planı temizleniyor...`, true);
+        const res = await api().remove_motif_bg(m.id);
+        setStatus("Hazır.", false);
+        if (res && res.ok) {
+          const idx = state.motifs.findIndex(x => x.id === m.id);
+          if (idx >= 0) state.motifs[idx] = res.motif;
+          renderMotifGrid();
+          toast(`"${m.stem}" arka planı şeffaflaştırıldı.`);
+          if (state.plan && state.selectedIds.has(m.id)) await refreshPreviewOnly();
+        } else {
+          toast((res && res.error) || "Arka plan temizlenemedi.");
+        }
+      };
+    }
     const cmInp = card.querySelector(".motif-cm-input");
     cmInp.onclick = (e) => e.stopPropagation();
     cmInp.onchange = async (e) => {
@@ -951,7 +1112,7 @@ function resetZoom() { state.zoom = 1.0; fitPreviewFrame(); }
 function renderInteractiveHandles() {
   const ov = document.getElementById("canvasOverlay");
   ov.innerHTML = "";
-  if (state.tile2x2 || !state.placements.length) {
+  if (state.viewMode !== "1x1" || !state.placements.length) {
     document.getElementById("editPill").classList.remove("show");
     return;
   }
@@ -980,6 +1141,7 @@ function renderInteractiveHandles() {
         rectW: rect.width,
         rectH: rect.height,
         moved: false,
+        snapshot: captureSnapshot(),
       };
     };
     ov.appendChild(h);
@@ -1008,8 +1170,12 @@ document.addEventListener("mousemove", (e) => {
 document.addEventListener("mouseup", async () => {
   if (!state.dragging) return;
   const wasMoved = state.dragging.moved;
+  const origSnapshot = state.dragging.snapshot;
   state.dragging = null;
-  if (wasMoved) await refreshPreviewOnly();
+  if (wasMoved) {
+    if (origSnapshot) pushUndoSnapshot(origSnapshot);
+    await refreshPreviewOnly();
+  }
 });
 
 document.getElementById("canvasOverlay").onclick = () => { clearSelectedPlacement(); };
@@ -1024,9 +1190,53 @@ function clearSelectedPlacement() {
   renderInteractiveHandles();
 }
 
+function captureSnapshot() {
+  if (!state.plan) return null;
+  return {
+    plan: JSON.parse(JSON.stringify(state.plan)),
+    placements: JSON.parse(JSON.stringify(state.placements)),
+  };
+}
+
+function pushUndoSnapshot(snap) {
+  if (!snap) return;
+  state.undoStack.push(snap);
+  if (state.undoStack.length > 25) state.undoStack.shift();
+  state.redoStack = [];
+  updateUndoButtons();
+}
+
+function updateUndoButtons() {
+  document.getElementById("btnUndo").disabled = state.undoStack.length === 0;
+  document.getElementById("btnRedo").disabled = state.redoStack.length === 0;
+}
+
+async function undoAction() {
+  if (!state.undoStack.length) return;
+  const cur = captureSnapshot();
+  if (cur) state.redoStack.push(cur);
+  const prev = state.undoStack.pop();
+  state.plan = prev.plan;
+  state.placements = prev.placements;
+  updateUndoButtons();
+  await refreshPreviewOnly(true);
+}
+
+async function redoAction() {
+  if (!state.redoStack.length) return;
+  const cur = captureSnapshot();
+  if (cur) state.undoStack.push(cur);
+  const nxt = state.redoStack.pop();
+  state.plan = nxt.plan;
+  state.placements = nxt.placements;
+  updateUndoButtons();
+  await refreshPreviewOnly(true);
+}
+
 async function nudgeSelected(prop, val) {
   const p = state.placements.find(x => x.id === state.activePlacementId);
   if (!p) return;
+  pushUndoSnapshot(captureSnapshot());
   if (prop === "scale") p.size_frac = +(Math.max(0.05, Math.min(0.85, p.size_frac * val))).toFixed(4);
   if (prop === "angle") p.angle = +((p.angle + val) % 360).toFixed(1);
   if (prop === "flip") p.flip_x = !p.flip_x;
@@ -1035,18 +1245,135 @@ async function nudgeSelected(prop, val) {
 
 async function deleteSelectedPlacement() {
   if (!state.activePlacementId) return;
+  pushUndoSnapshot(captureSnapshot());
   state.placements = state.placements.filter(x => x.id !== state.activePlacementId);
   state.activePlacementId = null;
   document.getElementById("editPill").classList.remove("show");
   await refreshPreviewOnly();
 }
 
-async function setTileMode(is2x2) {
-  state.tile2x2 = is2x2;
-  document.getElementById("btnTile1").classList.toggle("active", !is2x2);
-  document.getElementById("btnTile2").classList.toggle("active", is2x2);
-  document.getElementById("tileGridLines").classList.toggle("show", is2x2);
+function renderRulers() {
+  const frame = document.getElementById("canvasFrame");
+  const show = state.showRuler && state.viewMode === "1x1" && !!state.plan;
+  frame.classList.toggle("show-rulers", show);
+  if (!show) return;
+  const wCm = parseFloat(document.getElementById("inWidthCm").value || "50");
+  const hCm = parseFloat(document.getElementById("inHeightCm").value || "50");
+  const stepX = wCm <= 30 ? 5 : (wCm <= 80 ? 10 : 20);
+  const stepY = hCm <= 30 ? 5 : (hCm <= 80 ? 10 : 20);
+  const rTop = document.getElementById("rulerTop");
+  const rLeft = document.getElementById("rulerLeft");
+  rTop.innerHTML = "";
+  rLeft.innerHTML = "";
+  for (let x = 0; x <= wCm; x += stepX) {
+    const pct = (x / wCm) * 100;
+    if (pct > 96) continue;
+    const t = document.createElement("div");
+    t.className = "r-tick-h";
+    t.style.left = pct + "%";
+    t.textContent = x;
+    rTop.appendChild(t);
+  }
+  for (let y = 0; y <= hCm; y += stepY) {
+    const pct = (y / hCm) * 100;
+    if (pct > 96) continue;
+    const t = document.createElement("div");
+    t.className = "r-tick-v";
+    t.style.top = pct + "%";
+    t.textContent = y;
+    rLeft.appendChild(t);
+  }
+}
+
+function toggleRuler() {
+  state.showRuler = !state.showRuler;
+  document.getElementById("btnRuler").classList.toggle("active", state.showRuler);
+  renderRulers();
+}
+
+function renderColorwayPresets() {
+  const grid = document.getElementById("colorwayGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  for (const cw of state.colorways) {
+    const b = document.createElement("button");
+    b.className = "cw-btn";
+    const bgHex = cw.bg ? `rgb(${cw.bg[0]},${cw.bg[1]},${cw.bg[2]})` : "#e2e8f0";
+    const mtHex = cw.motif_tint ? `rgb(${cw.motif_tint[0]},${cw.motif_tint[1]},${cw.motif_tint[2]})` : "#38bdf8";
+    b.innerHTML = `
+      <span class="cw-swatches">
+        <span class="cw-dot" style="background:${bgHex}"></span>
+        <span class="cw-dot" style="background:${mtHex}"></span>
+      </span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cw.label}</span>
+    `;
+    b.onclick = () => applyColorwayPreset(cw);
+    grid.appendChild(b);
+  }
+}
+
+function hexToRgb(hex) {
+  const h = (hex || "#000000").replace("#", "");
+  return [parseInt(h.slice(0,2), 16) || 0, parseInt(h.slice(2,4), 16) || 0, parseInt(h.slice(4,6), 16) || 0];
+}
+
+async function applyColorwayPreset(cw) {
+  if (!state.plan) return;
+  pushUndoSnapshot(captureSnapshot());
+  setStatus(`"${cw.label}" renk varyantı uygulanıyor...`, true);
+  const res = await api().apply_colorway({
+    bg_color: cw.bg,
+    motif_tint: cw.motif_tint,
+    width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+    height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+    view_mode: state.viewMode,
+  });
+  setStatus("Hazır.", false);
+  if (res && res.ok) {
+    applyPreviewResult(res);
+    toast(`Varyant uygulandı: ${cw.label}`);
+  }
+}
+
+async function applyCustomColorway() {
+  if (!state.plan) return;
+  pushUndoSnapshot(captureSnapshot());
+  const bg = hexToRgb(document.getElementById("cwBgPick").value);
+  const mt = hexToRgb(document.getElementById("cwMotifPick").value);
+  const res = await api().apply_colorway({
+    bg_color: bg,
+    motif_tint: mt,
+    width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+    height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+    view_mode: state.viewMode,
+  });
+  if (res && res.ok) applyPreviewResult(res);
+}
+
+async function resetColorway() {
+  if (!state.plan) return;
+  pushUndoSnapshot(captureSnapshot());
+  const res = await api().apply_colorway({
+    motif_tint: null,
+    width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
+    height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
+    view_mode: state.viewMode,
+  });
+  if (res && res.ok) {
+    applyPreviewResult(res);
+    toast("Orijinal motif renklerine dönüldü.");
+  }
+}
+
+async function setViewMode(mode) {
+  state.viewMode = mode;
+  document.getElementById("btnView1x1").classList.toggle("active", mode === "1x1");
+  document.getElementById("btnView2x2").classList.toggle("active", mode === "2x2");
+  document.getElementById("btnViewFabric").classList.toggle("active", mode === "fabric");
+  document.getElementById("btnViewTshirt").classList.toggle("active", mode === "tshirt");
+  document.getElementById("tileGridLines").classList.toggle("show", mode === "2x2");
   if (state.plan) await refreshPreviewOnly();
+  renderRulers();
 }
 
 function applyPreviewResult(res) {
@@ -1061,13 +1388,14 @@ function applyPreviewResult(res) {
   document.getElementById("previewImg").src = res.preview_url;
   fitPreviewFrame();
   renderInteractiveHandles();
+  renderRulers();
 
   document.getElementById("planDot").style.background = "var(--ok)";
   document.getElementById("planSummaryText").textContent = res.plan.summary || "Desen hazır.";
   document.getElementById("btnVary").disabled = false;
+  document.getElementById("btnColorway").disabled = false;
   document.getElementById("btnExportPsd").disabled = false;
-  document.getElementById("btnExportPng").disabled = false;
-  document.getElementById("btnExportTif").disabled = false;
+  document.getElementById("btnExportMore").disabled = false;
 }
 
 async function generateNow(newSeed = false) {
@@ -1075,6 +1403,7 @@ async function generateNow(newSeed = false) {
     toast("Lütfen önce sol havuzdan en az 1 PNG veya SVG motif seçin.");
     return;
   }
+  const prevSnap = captureSnapshot();
   const btn = document.getElementById("btnGenerate");
   btn.disabled = true;
   setStatus(newSeed ? "Yeni desen varyasyonu üretiliyor..." : "AI Tasarım Yönetmeni deseni kurguluyor...", true);
@@ -1091,9 +1420,9 @@ async function generateNow(newSeed = false) {
       gap_cm_user: !!state.gapUserEdited,
       global_motif_cm: parseFloat(document.getElementById("inGlobalMotifCm").value || "0") || 0,
       motif_sizes_cm: motifSizes,
-      upscale_mode: document.getElementById("inUpscaleMode").value,
+      upscale_mode: state.settings.upscale_mode || "auto",
       orientation_mode: document.getElementById("inOrientationMode").value,
-      tile_2x2: state.tile2x2,
+      view_mode: state.viewMode,
       new_seed: newSeed,
     });
     if (!res || !res.ok) {
@@ -1101,6 +1430,7 @@ async function generateNow(newSeed = false) {
       setStatus("Hata oluştu.", false);
       return;
     }
+    if (prevSnap) pushUndoSnapshot(prevSnap);
     applyPreviewResult(res);
     setStatus(`Desen hazır (${res.placements.length} motif yerleşti • Hedef: ${res.canvas_px[0]}×${res.canvas_px[1]} px).`, false);
   } finally {
@@ -1108,39 +1438,52 @@ async function generateNow(newSeed = false) {
   }
 }
 
-async function refreshPreviewOnly() {
+async function refreshPreviewOnly(sendPlan = false) {
   setStatus("Önizleme güncelleniyor...", true);
-  const res = await api().update_preview({
+  const payload = {
     placements: state.placements,
     width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
     height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
-    tile_2x2: state.tile2x2,
-  });
+    view_mode: state.viewMode,
+  };
+  if (sendPlan && state.plan) payload.plan_override = state.plan;
+  const res = await api().update_preview(payload);
   setStatus("Hazır.", false);
   if (res && res.ok) applyPreviewResult(res);
 }
 
-async function exportNow(fmt, openPhotoshop) {
+async function exportNow(fmt, openPhotoshop, sepColors = 6) {
   document.getElementById("btnExportPsd").disabled = true;
-  document.getElementById("btnExportPng").disabled = true;
-  document.getElementById("btnExportTif").disabled = true;
-  setStatus(`${fmt.toUpperCase()} yüksek çözünürlüklü çıktı başlatıldı...`, true);
+  document.getElementById("btnExportMore").disabled = true;
+  const lbl = fmt === "colorsep_psd" ? `Renk Ayrımı PSD (${sepColors} Renk)` : fmt.toUpperCase();
+  setStatus(`${lbl} yüksek çözünürlüklü çıktı başlatıldı...`, true);
   const res = await api().export_design({
     format: fmt,
     open_photoshop: openPhotoshop,
+    sep_colors: sepColors,
     width_cm: parseFloat(document.getElementById("inWidthCm").value || "50"),
     height_cm: parseFloat(document.getElementById("inHeightCm").value || "50"),
     dpi: getDpiValue(),
-    upscale_mode: document.getElementById("inUpscaleMode").value,
+    upscale_mode: state.settings.upscale_mode || "auto",
   });
   if (!res || !res.ok) {
     toast((res && res.error) || "Başlatılamadı");
     document.getElementById("btnExportPsd").disabled = false;
-    document.getElementById("btnExportPng").disabled = false;
-    document.getElementById("btnExportTif").disabled = false;
+    document.getElementById("btnExportMore").disabled = false;
     setStatus("Hazır.", false);
   }
 }
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (e.shiftKey) redoAction(); else undoAction();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    redoAction();
+  }
+});
 
 document.getElementById("promptInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
@@ -1152,6 +1495,7 @@ document.getElementById("promptInput").addEventListener("keydown", (e) => {
 window.addEventListener("pywebviewready", async () => {
   const init = await api().get_init_state();
   state.settings = init.settings || {};
+  state.colorways = init.colorways || [];
   state.motifs = init.motifs || [];
   if (init.logo_url) document.getElementById("appLogo").src = init.logo_url;
   applyTheme(state.settings.theme || "dark");
@@ -1168,9 +1512,10 @@ window.addEventListener("pywebviewready", async () => {
   }
   document.getElementById("inGapCm").value = state.settings.gap_cm != null ? state.settings.gap_cm : 1.5;
   document.getElementById("inGlobalMotifCm").value = state.settings.global_motif_cm > 0 ? state.settings.global_motif_cm : "";
-  document.getElementById("inUpscaleMode").value = state.settings.upscale_mode || "auto";
   document.getElementById("inOrientationMode").value = state.settings.orientation_mode || "auto";
   document.getElementById("outDirShort").textContent = state.settings.output_dir || "";
+  updateUpscalePill();
+  renderColorwayPresets();
   updatePxHint();
   renderMotifGrid();
 });

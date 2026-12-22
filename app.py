@@ -26,9 +26,10 @@ from pattern_engine import (
     generate_placements,
     render_preview,
 )
-from upscale_engine import analyze_motif_image
+from pro_tools import COLORWAY_PRESETS
+from upscale_engine import _remove_border_solid_bg, analyze_motif_image, trim_transparent_bbox
 
-APP_TITLE = "Desen AI Studio v1.0 — Yapay Zekâ Destekli Kayıpsız Tekstil Desen Stüdyosu"
+APP_TITLE = "Desen AI Studio v2.0 PRO — Yapay Zekâ Destekli Kayıpsız Tekstil Desen Stüdyosu"
 APP_DIR = Path(__file__).resolve().parent
 UI_PATH = APP_DIR / "ui" / "index.html"
 ASSETS_DIR = APP_DIR / "assets"
@@ -162,10 +163,11 @@ class DesenStudioBridge:
     def get_init_state(self) -> Dict:
         return {
             "app_name": "Desen AI Studio",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "settings": dict(self._settings),
             "logo_url": _logo_data_url(),
             "has_photoshop": _find_photoshop_exe() is not None,
+            "colorways": COLORWAY_PRESETS,
             "motifs": [self._motifs[mid] for mid in self._motif_order if mid in self._motifs],
         }
 
@@ -296,6 +298,55 @@ class DesenStudioBridge:
         m["target_cm"] = round(val, 2)
         return {"ok": True, "motif": m}
 
+    def remove_motif_bg(self, motif_id: str) -> Dict:
+        """1-Click clean white/solid background remover for opaque downloaded PNG/JPG motifs."""
+        m = self._motifs.get(motif_id)
+        if not m or m.get("is_svg"):
+            return {"ok": False, "error": "Bu görsel zaten vektör veya bulunamadı."}
+        try:
+            from PIL import Image
+            src = Path(m["path"])
+            im = Image.open(src).convert("RGBA")
+            cleaned = trim_transparent_bbox(_remove_border_solid_bg(im, tol=28), pad=2)
+            clean_dir = APP_DIR / "models" / "_clean_bg"
+            clean_dir.mkdir(parents=True, exist_ok=True)
+            out_p = clean_dir / f"{src.stem}_{motif_id}_seffaf.png"
+            cleaned.save(out_p, format="PNG")
+            new_info = analyze_motif_image(out_p)
+            # Keep same ID, stem, role, target_cm so selections & placements stay seamless!
+            new_info["id"] = motif_id
+            new_info["stem"] = m["stem"]
+            new_info["name"] = m["name"]
+            new_info["role"] = m.get("role", new_info["role"])
+            new_info["target_cm"] = m.get("target_cm", 0)
+            self._motifs[motif_id] = new_info
+            for p in self._current_placements:
+                if p.get("motif_id") == motif_id:
+                    p["path"] = str(out_p)
+            return {"ok": True, "motif": new_info}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def apply_colorway(self, payload: Dict) -> Dict:
+        """Apply a shade-preserving LAB colorway preset or custom ground/motif tint live."""
+        if not self._current_plan:
+            return {"ok": False, "error": "Önce bir desen üretin."}
+        if "bg_color" in payload and payload["bg_color"] is not None:
+            self._current_plan["bg_color"] = payload["bg_color"]
+            if self._current_plan.get("bg_style") == "transparent":
+                self._current_plan["bg_style"] = "solid"
+        if "bg_color2" in payload and payload["bg_color2"] is not None:
+            self._current_plan["bg_color2"] = payload["bg_color2"]
+        if "plaid_accent" in payload and payload["plaid_accent"] is not None:
+            self._current_plan["plaid_accent"] = payload["plaid_accent"]
+        if "motif_tint" in payload:
+            self._current_plan["motif_tint"] = payload["motif_tint"] or None
+        width_cm = max(5.0, min(500.0, float(payload.get("width_cm") or self._settings.get("width_cm", 50.0))))
+        height_cm = max(5.0, min(500.0, float(payload.get("height_cm") or self._settings.get("height_cm", 50.0))))
+        view_mode = str(payload.get("view_mode") or "1x1")
+        prev = render_preview(self._current_plan, self._current_placements, width_cm, height_cm, preview_max_px=920, view_mode=view_mode)
+        return {"ok": True, "plan": self._current_plan, "placements": self._current_placements, **prev}
+
     def remove_motif(self, motif_id: str) -> Dict:
         self._motifs.pop(motif_id, None)
         self._motif_order = [x for x in self._motif_order if x != motif_id]
@@ -390,7 +441,10 @@ class DesenStudioBridge:
         self._current_plan = plan
         self._current_placements = placements
 
-        prev = render_preview(plan, placements, width_cm, height_cm, preview_max_px=920, tile_2x2=tile_2x2)
+        prev = render_preview(
+            plan, placements, width_cm, height_cm, preview_max_px=920,
+            tile_2x2=tile_2x2, view_mode=str(payload.get("view_mode") or ("2x2" if tile_2x2 else "1x1")),
+        )
         return {
             "ok": True,
             "plan": plan,
@@ -409,8 +463,8 @@ class DesenStudioBridge:
             self._current_plan.update(payload["plan_override"])
         width_cm = max(5.0, min(500.0, float(payload.get("width_cm") or self._settings.get("width_cm", 50.0))))
         height_cm = max(5.0, min(500.0, float(payload.get("height_cm") or self._settings.get("height_cm", 50.0))))
-        tile_2x2 = bool(payload.get("tile_2x2", False))
-        prev = render_preview(self._current_plan, self._current_placements, width_cm, height_cm, preview_max_px=920, tile_2x2=tile_2x2)
+        view_mode = str(payload.get("view_mode") or ("2x2" if payload.get("tile_2x2") else "1x1"))
+        prev = render_preview(self._current_plan, self._current_placements, width_cm, height_cm, preview_max_px=920, view_mode=view_mode)
         return {
             "ok": True,
             "plan": self._current_plan,
@@ -427,6 +481,7 @@ class DesenStudioBridge:
 
         fmt = str(payload.get("format") or "psd").lower()
         open_ps = bool(payload.get("open_photoshop", False))
+        sep_colors = max(2, min(12, int(payload.get("sep_colors") or 6)))
         width_cm = max(5.0, min(500.0, float(payload.get("width_cm") or self._settings.get("width_cm", 50.0))))
         height_cm = max(5.0, min(500.0, float(payload.get("height_cm") or self._settings.get("height_cm", 50.0))))
         dpi = max(72, min(1200, int(payload.get("dpi") or self._settings.get("dpi", 300))))
@@ -453,10 +508,11 @@ class DesenStudioBridge:
                     base_name=base_name,
                     fmt=fmt,
                     upscale_mode=upscale_mode,
+                    sep_colors=sep_colors,
                     progress_cb=lambda msg: self._emit_status(msg, busy=True),
                 )
                 self._last_export_path = res["path"]
-                if open_ps and fmt == "psd":
+                if open_ps and fmt in ("psd", "colorsep_psd"):
                     self._emit_status("Adobe Photoshop'ta açılıyor...", busy=True)
                     self.open_in_photoshop(res["path"])
                 self._emit_js("onExportComplete", res)
