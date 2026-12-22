@@ -345,11 +345,12 @@ def generate_placements(
     if not graphic_motifs:
         graphic_motifs = list(motifs)
 
-    angle_counter = [0]
+    angle_counter: Dict[str, int] = {}
 
     def pick_angle(m: Dict) -> float:
-        idx_c = angle_counter[0]
-        angle_counter[0] += 1
+        mid = m["id"]
+        idx_c = angle_counter.get(mid, 0)
+        angle_counter[mid] = idx_c + 1
         is_text = m.get("role") == "text"
 
         if rot_mode == "upright":
@@ -372,7 +373,7 @@ def generate_placements(
         if m.get("role") == "text":
             return False
         if rot_mode == "two_way_mirror":
-            return (angle_counter[0] % 2 == 1)
+            return (angle_counter.get(m["id"], 0) % 2 == 1)
         if rot_mode == "upright":
             return False
         return rng.random() < default_prob
