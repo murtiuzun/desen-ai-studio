@@ -1,0 +1,8 @@
+pywebview>=5.0
+Pillow>=10.0
+numpy>=1.26
+opencv-python>=4.9
+scipy>=1.11
+# İsteğe bağlı GPU AI 4x Netleştirme (Real-ESRGAN) için:
+# torch (CUDA sürümü) + spandrel>=0.4
+spandrel>=0.4

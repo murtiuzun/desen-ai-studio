@@ -1,0 +1,20 @@
+# Python & environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Local settings (paths & optional API keys) and machine-specific launcher
+settings.json
+Desen_AI_Studio_Baslat.bat
+
+# Auto-downloaded AI weights & upscale cache (64 MB Real-ESRGAN downloads automatically on first use)
+models/
+
+# User generated outputs & temporary test directories
+cikti/
+_test_e2e/
+*.log
+.DS_Store
+Thumbs.db
