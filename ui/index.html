@@ -398,24 +398,39 @@
     background: var(--bg-elev); display: flex; flex-direction: column; gap: 9px;
   }
   .prompt-box-wrap { display: flex; gap: 10px; align-items: stretch; }
+  .prompt-input-holder { position: relative; flex: 1; display: flex; }
   .prompt-input {
     flex: 1; min-height: 58px; max-height: 110px; resize: none;
-    padding: 10px 13px; border-radius: 10px; border: 1.5px solid var(--border-strong);
+    padding: 10px 32px 10px 13px; border-radius: 10px; border: 1.5px solid var(--border-strong);
     background: var(--bg-input); color: var(--text); font-family: inherit;
     font-size: 13.5px; line-height: 1.45; outline: none;
   }
+  .prompt-clear-btn {
+    display: none; position: absolute; top: 7px; right: 8px;
+    width: 22px; height: 22px; border-radius: 50%; border: none;
+    background: rgba(148,163,184,0.18); color: var(--text-muted);
+    cursor: pointer; font-size: 11px; align-items: center; justify-content: center;
+  }
+  .prompt-clear-btn.show { display: flex; }
+  .prompt-clear-btn:hover { background: var(--danger); color: #fff; }
   .prompt-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,0.14); }
   .prompt-actions-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   }
-  .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .chip-label { font-size: 11px; color: var(--text-muted); }
   .chip {
-    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+    padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
     background: var(--bg-card); color: var(--text-muted); font-size: 11.5px; cursor: pointer;
     transition: 0.14s ease;
   }
   .chip:hover { border-color: var(--accent); color: var(--text); background: rgba(56,189,248,0.10); }
+  .chip.active {
+    border-color: var(--accent); color: #05131f; background: var(--accent); font-weight: 700;
+  }
+  .chip-reset.active {
+    border-color: var(--border-strong); color: var(--text); background: rgba(148,163,184,0.18); font-weight: 600;
+  }
   .export-btns { display: flex; align-items: center; gap: 7px; }
 
   /* STATUS BAR */
@@ -664,23 +679,27 @@
       <!-- PROMPT-FIRST DOCK (MINIMAL, UNCLUTTERED) -->
       <div class="prompt-dock">
         <div class="prompt-box-wrap">
-          <textarea
-            id="promptInput"
-            class="prompt-input"
-            placeholder="Nasıl bir desen istediğini doğal Türkçe yaz... Örn: 'Seçtiğim çiçeklerle klasik bej-kırmızı ekoseli metraj desen yap' veya 'Metrajı olmayan tişört ön baskısı, yazı ortada çiçekler etrafında'"
-          ></textarea>
+          <div class="prompt-input-holder">
+            <textarea
+              id="promptInput"
+              class="prompt-input"
+              placeholder="Nasıl bir desen istediğini doğal Türkçe yaz... (Boş bırakırsan varsayılan serbest metraj üretir)"
+              oninput="syncPromptChips()"
+            ></textarea>
+            <button class="prompt-clear-btn" id="btnClearPrompt" onclick="resetToDefaultPrompt()" title="Komutu temizle ve Varsayılan moda dön">✕</button>
+          </div>
           <button class="btn btn-primary" id="btnGenerate" style="min-width:142px;font-size:13.5px" onclick="generateNow(false)">
             ✨ Desen Üret
           </button>
         </div>
         <div class="prompt-actions-row">
-          <div class="chips">
-            <span class="chip-label">Hızlı örnek:</span>
-            <button class="chip" onclick="useSample('Seçtiğim motiflerle çapraz zincirleme metraj desen yap, beyaz zemin')">⛓️ Zincirleme</button>
-            <button class="chip" onclick="useSample('Seçtiğim motiflerle baklava zincirleme kafes metraj desen yap, krem zemin')">❖ Baklava Zincir</button>
-            <button class="chip" onclick="useSample('Seçtiğim motiflerle klasik bej-kırmızı ekoseli metraj desen yap')">Ekoseli Metraj</button>
-            <button class="chip" onclick="useSample('Etek ucu kenar metraj bordür desen yap, altta yoğun yukarı doğru seyrekleşsin, krem zemin')">Kenar Bordür</button>
-            <button class="chip" onclick="useSample('Metrajı olmayan tişört ön göğüs baskısı yap, yazı ortada çiçekler etrafında, siyah zemin')">Tişört Baskısı</button>
+          <div class="chips" id="sampleChips">
+            <button class="chip chip-reset active" id="chipDefault" onclick="resetToDefaultPrompt()" title="Seçili hızlı örneği kaldır ve varsayılan serbest metraj moduna dön">↺ Varsayılan</button>
+            <button class="chip" data-sample="Seçtiğim motiflerle çapraz zincirleme metraj desen yap, beyaz zemin" onclick="useSample(this)">⛓️ Zincirleme</button>
+            <button class="chip" data-sample="Seçtiğim motiflerle baklava zincirleme kafes metraj desen yap, krem zemin" onclick="useSample(this)">❖ Baklava Zincir</button>
+            <button class="chip" data-sample="Seçtiğim motiflerle klasik bej-kırmızı ekoseli metraj desen yap" onclick="useSample(this)">Ekoseli Metraj</button>
+            <button class="chip" data-sample="Etek ucu kenar metraj bordür desen yap, altta yoğun yukarı doğru seyrekleşsin, krem zemin" onclick="useSample(this)">Kenar Bordür</button>
+            <button class="chip" data-sample="Metrajı olmayan tişört ön göğüs baskısı yap, yazı ortada çiçekler etrafında, siyah zemin" onclick="useSample(this)">Tişört Baskısı</button>
           </div>
           <div class="export-btns">
             <button class="btn btn-sm" id="btnVary" onclick="generateNow(true)" disabled>🎲 Varyasyon</button>
@@ -1085,9 +1104,45 @@ async function pickOutDir() {
 }
 async function openOutDir() { await api().open_output_dir(); }
 
-function useSample(text) {
-  document.getElementById("promptInput").value = text;
-  document.getElementById("promptInput").focus();
+function syncPromptChips() {
+  const inp = document.getElementById("promptInput");
+  const val = (inp.value || "").trim();
+  const clr = document.getElementById("btnClearPrompt");
+  if (clr) clr.classList.toggle("show", val.length > 0);
+  let matched = false;
+  document.querySelectorAll("#sampleChips .chip[data-sample]").forEach(btn => {
+    const isMatch = val !== "" && btn.getAttribute("data-sample") === val;
+    btn.classList.toggle("active", isMatch);
+    if (isMatch) matched = true;
+  });
+  const defBtn = document.getElementById("chipDefault");
+  if (defBtn) defBtn.classList.toggle("active", val === "" && !matched);
+}
+
+function useSample(btnOrText) {
+  const inp = document.getElementById("promptInput");
+  const text = typeof btnOrText === "string" ? btnOrText : (btnOrText.getAttribute("data-sample") || "");
+  // Clicking the already-active quick sample toggles it OFF back to Varsayılan!
+  if ((inp.value || "").trim() === text.trim()) {
+    resetToDefaultPrompt();
+    return;
+  }
+  inp.value = text;
+  syncPromptChips();
+  inp.focus();
+}
+
+function resetToDefaultPrompt() {
+  const inp = document.getElementById("promptInput");
+  const hadText = (inp.value || "").trim().length > 0;
+  inp.value = "";
+  syncPromptChips();
+  if (state.plan && state.selectedIds.size > 0 && hadText) {
+    generateNow(false);
+    toast("Varsayılan (serbest metraj) moduna dönüldü.");
+  } else {
+    toast("Komut temizlendi — Varsayılan mod aktif.");
+  }
 }
 
 function fitPreviewFrame() {
