@@ -202,6 +202,7 @@
     background: rgba(148,163,184,0.16); color: var(--text-muted); border: none; cursor: pointer;
   }
   .role-chip.is-text { background: rgba(236, 72, 153, 0.22); color: #f472b6; }
+  .role-chip.is-chain { background: rgba(245, 158, 11, 0.24); color: #fbbf24; }
   .motif-cm-row {
     display: flex; align-items: center; gap: 3px; margin-top: 2px;
   }
@@ -582,10 +583,11 @@
         <div class="prompt-actions-row">
           <div class="chips">
             <span class="chip-label">Hızlı örnek:</span>
+            <button class="chip" onclick="useSample('Seçtiğim motiflerle çapraz zincirleme metraj desen yap, beyaz zemin')">⛓️ Zincirleme</button>
+            <button class="chip" onclick="useSample('Seçtiğim motiflerle baklava zincirleme kafes metraj desen yap, krem zemin')">❖ Baklava Zincir</button>
             <button class="chip" onclick="useSample('Seçtiğim motiflerle klasik bej-kırmızı ekoseli metraj desen yap')">Ekoseli Metraj</button>
             <button class="chip" onclick="useSample('Etek ucu kenar metraj bordür desen yap, altta yoğun yukarı doğru seyrekleşsin, krem zemin')">Kenar Bordür</button>
             <button class="chip" onclick="useSample('Metrajı olmayan tişört ön göğüs baskısı yap, yazı ortada çiçekler etrafında, siyah zemin')">Tişört Baskısı</button>
-            <button class="chip" onclick="useSample('Şort deseni yap, koyu lacivert zemin üzerine seyrek ve dinamik açılı dağılım')">Şort Deseni</button>
           </div>
           <div class="export-btns">
             <button class="btn btn-sm" id="btnVary" onclick="generateNow(true)" disabled>🎲 Yeni Varyasyon</button>
@@ -825,6 +827,9 @@ function renderMotifGrid() {
     const qClass = m.quality_tier === "vector" ? "q-vector" : (m.quality_tier === "high" ? "q-high" : (m.quality_tier === "medium" ? "q-medium" : "q-low"));
     const qText = m.is_svg ? "∞ SVG" : (m.quality_tier === "low" ? `⚡ ${Math.max(m.width,m.height)}px` : `✓ ${Math.max(m.width,m.height)}px`);
     const isText = m.role === "text";
+    const isChain = m.role === "chain";
+    const roleCls = isText ? "is-text" : (isChain ? "is-chain" : "");
+    const roleLbl = isText ? "Yazı" : (isChain ? "⛓️ Zincir" : "Motif");
 
     card.innerHTML = `
       <div class="motif-check">${isSel ? "✓" : ""}</div>
@@ -834,7 +839,7 @@ function renderMotifGrid() {
         <div class="motif-name" title="${m.name}">${m.stem}</div>
         <div class="motif-badges">
           <span class="q-badge ${qClass}" title="${m.width}×${m.height} px (300 DPI: ~${m.cm_at_300dpi} cm)">${qText}</span>
-          <button class="role-chip ${isText ? "is-text" : ""}" title="Rol değiştir (Motif / Yazı)">${isText ? "Yazı" : "Motif"}</button>
+          <button class="role-chip ${roleCls}" title="Rol değiştir (Motif → ⛓️ Zincir → Yazı)">${roleLbl}</button>
         </div>
         <div class="motif-cm-row" title="Bu PNG için özel baskı uzun kenar ölçüsü (cm) — boşsa Genel/Oto kullanılır">
           <input type="number" class="motif-cm-input" min="0" max="200" step="0.5" placeholder="Oto" value="${m.target_cm > 0 ? m.target_cm : ""}" />

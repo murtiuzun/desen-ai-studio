@@ -174,6 +174,15 @@ def build_offline_plan(prompt: str, motifs: List[Dict], width_cm: float, height_
     if any(k in n for k in ("tisort", "t-shirt", "tshirt", "gogus", "sirt baski", "on baski", "tekli", "merkez", "metraji olmayan", "metrajsiz")):
         layout_mode = "placement_tshirt"
         garment_hint = "tişört baskısı"
+    elif any(k in n for k in ("baklava zincir", "kafes zincir", "elmas zincir", "capraz kafes")):
+        layout_mode = "chain_diamond"
+        garment_hint = "baklava zincirleme metraj"
+    elif any(k in n for k in ("dikey zincir", "yatay zincir", "sutun zincir")):
+        layout_mode = "chain_stripe"
+        garment_hint = "şerit zincirleme metraj"
+    elif any(k in n for k in ("zincirleme", "zincir", "merdiven", "basamakli", "grek", "capraz dizi", "capraz sira")):
+        layout_mode = "chain_diagonal"
+        garment_hint = "çapraz zincirleme metraj"
     elif any(k in n for k in ("cift kenar", "iki kenar", "ust alt bordur")):
         layout_mode = "border_both"
         garment_hint = "çift kenar bordür metraj"
@@ -341,7 +350,7 @@ def _try_gemini_plan(prompt: str, motifs: List[Dict], base_plan: Dict, api_key: 
     sys_inst = (
         "Sen profesyonel bir Türk tekstil desinatörüsün. Kullanıcının Türkçe desen komutunu ve seçili PNG/SVG motiflerini analiz et "
         "ve SADECE geçerli bir JSON objesi döndür. Geçerli alanlar:\n"
-        "- layout_mode: 'seamless_half_drop' | 'seamless_grid' | 'seamless_toss' | 'border_bottom' | 'border_both' | 'placement_tshirt' | 'placement_shorts'\n"
+        "- layout_mode: 'seamless_half_drop' | 'seamless_grid' | 'seamless_toss' | 'chain_diagonal' | 'chain_diamond' | 'chain_stripe' | 'border_bottom' | 'border_both' | 'placement_tshirt' | 'placement_shorts'\n"
         "- bg_style: 'solid' | 'transparent' | 'tartan' | 'diagonal_plaid' | 'gingham' | 'stripes_v' | 'stripes_h' | 'gradient'\n"
         "- bg_color, bg_color2, plaid_accent: '#RRGGBB'\n"
         "- plaid_scale: 0.6..1.6\n"

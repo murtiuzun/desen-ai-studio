@@ -283,7 +283,9 @@ class DesenStudioBridge:
         m = self._motifs.get(motif_id)
         if not m:
             return {"ok": False}
-        m["role"] = "graphic" if m.get("role") == "text" else "text"
+        order = ("graphic", "chain", "text")
+        cur = m.get("role", "graphic")
+        m["role"] = order[(order.index(cur) + 1) % len(order)] if cur in order else "chain"
         return {"ok": True, "motif": m}
 
     def set_motif_size_cm(self, motif_id: str, target_cm: float) -> Dict:

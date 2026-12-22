@@ -513,6 +513,148 @@ def generate_placements(
                 try_place_item(m, px, py, rng.uniform(s_min, s_max) * scale_mult, pick_angle(m), True, False, pick_flip(m, 0.4), 0.14, 45)
         return placements
 
+    # --- MODE 3.5: LUXURY ZİNCİRLEME (STEPPED DIAGONAL / DIAMOND / STRIPE CHAINS — 100% SEAMLESS!) ---
+    if layout in ("chain_diagonal", "chain_diamond", "chain_stripe"):
+        # Identify Chain-Link motifs vs Hero motifs cleanly (explicit role='chain', filename hint, or automatic split)
+        chain_kw = ("zincir", "chain", "grek", "greek", "key", "link", "halka", "kafes", "border", "bordur")
+        explicit_chains = [m for m in motifs if m.get("role") == "chain"]
+        if not explicit_chains and len(motifs) >= 2:
+            explicit_chains = [m for m in motifs if any(k in m["stem"].lower() for k in chain_kw)]
+        if explicit_chains:
+            chain_motifs = explicit_chains
+            hero_motifs = [m for m in motifs if m not in chain_motifs]
+        elif len(motifs) >= 2:
+            # Auto-assign: 2nd motif (often key/link) as chain, 1st (and rest) as hero nestled inside!
+            chain_motifs = [motifs[1]]
+            hero_motifs = [motifs[0]] + motifs[2:]
+        else:
+            chain_motifs = list(motifs)
+            hero_motifs = []
+
+        # Default crisp upright stepped chain (just like Versace Greek-Key diagonal stairs!) unless user picked a specific rotation
+        chain_rot_default = (rot_mode == "natural")
+
+        def chain_angle(m: Dict) -> float:
+            if chain_rot_default:
+                return 0.0
+            return pick_angle(m)
+
+        def hero_angle(m: Dict) -> float:
+            if chain_rot_default:
+                return 0.0
+            return pick_angle(m)
+
+        has_explicit_cm = global_motif_cm > 0 or any(float(m.get("target_cm") or 0) > 0 for m in motifs)
+
+        if layout == "chain_diagonal":
+            # Stepped diagonal chains (bottom-left -> top-right) + staggered heroes nestled cleanly between chains!
+            # Perpendicular distance between adjacent bands = 1 / (n_bands * sqrt(2)).
+            gap_frac = gap_cm / max(1.0, ref_cm)
+            if has_explicit_cm:
+                c_cm = float(chain_motifs[0].get("target_cm") or global_motif_cm or (ref_cm * 0.105))
+                h_cm = float(hero_motifs[0].get("target_cm") or global_motif_cm or (ref_cm * 0.145)) if hero_motifs else c_cm
+                perp_need = c_cm + (h_cm if hero_motifs else 0.0) + max(0.5, gap_cm) * 2.2
+                # width_cm / (n_bands * sqrt(2)) >= perp_need
+                n_bands = max(1, min(5, int(width_cm / max(2.0, perp_need * 1.42))))
+                diag_len_cm = math.hypot(width_cm, height_cm)
+                link_step_cm = max(1.0, c_cm * 1.18 + min(gap_cm * 0.6, c_cm * 0.4))
+                m_steps = max(4, min(18, int(round(diag_len_cm / link_step_cm))))
+                c_sf = c_cm / max(1.0, ref_cm)
+                h_sf = h_cm / max(1.0, ref_cm)
+            else:
+                n_bands = 2 if density != "high" else 2
+                m_steps = 9 if density == "high" else (8 if density == "medium" else 6)
+                corridor = 1.0 / (n_bands * math.sqrt(2.0))  # 0.3535 for 2 bands
+                avail = max(0.14, corridor - gap_frac * 2.1)
+                c_sf = min(0.125, avail * 0.40) * min(1.12, scale_mult)
+                h_sf = min(0.165, avail * 0.54) * min(1.12, scale_mult)
+
+            # 1) Lay down the continuous stepped diagonal chains first!
+            c_idx = 0
+            for b in range(n_bands):
+                x_off = b / n_bands
+                for s in range(m_steps):
+                    u = s / m_steps
+                    px = (u + x_off) % 1.0
+                    py = (1.0 - u) % 1.0
+                    cm = chain_motifs[c_idx % len(chain_motifs)]
+                    c_idx += 1
+                    try_place_item(cm, px, py, c_sf, chain_angle(cm), True, True, False, 0.015, 6)
+
+            # 2) Nestle hero motifs cleanly in the open diagonal corridors between chains!
+            if hero_motifs:
+                # Alternate hero emblems (and optional floating chain accent if >1 hero or luxury rhythm!)
+                n_heroes = max(2, min(m_steps // 2, 4 if density != "low" else 3))
+                h_idx = 0
+                for b in range(n_bands):
+                    x_mid = (b + 0.5) / n_bands
+                    for k in range(n_heroes):
+                        u = (k + (0.25 if b % 2 == 0 else 0.75)) / n_heroes
+                        px = (u + x_mid) % 1.0
+                        py = (1.0 - u) % 1.0
+                        hm = hero_motifs[h_idx % len(hero_motifs)]
+                        h_idx += 1
+                        try_place_item(hm, px, py, h_sf, hero_angle(hm), True, True, pick_flip(hm, 0.0), 0.04, 24)
+            return placements
+
+        if layout == "chain_diamond":
+            # Intersecting '/' and '\' diagonal diamond chains (Baklava / Kafes Zincirleme) + Hero inside every diamond!
+            gap_frac = gap_cm / max(1.0, ref_cm)
+            k_cells = 2
+            sub_steps = 4 if density != "low" else 3
+            # Distance from diamond center to chain edge is 1 / (2 * k_cells * sqrt(2)) = 0.1767 for k=2
+            c_sf = min(0.088, max(0.055, (0.176 - gap_frac) * 0.44)) * min(1.1, scale_mult)
+            h_sf = min(0.155, max(0.085, (0.176 - gap_frac) * 0.88)) * min(1.1, scale_mult)
+
+            # 1) Trace seamless '/' and '\' diamond lattice chains FIRST (skipping exact intersection overlap cleanly)
+            c_idx = 0
+            total_s = k_cells * sub_steps
+            for b in range(k_cells):
+                for s in range(total_s):
+                    u = s / total_s
+                    cm = chain_motifs[c_idx % len(chain_motifs)]
+                    c_idx += 1
+                    try_place_item(cm, (u + b / k_cells) % 1.0, (1.0 - u) % 1.0, c_sf, chain_angle(cm), True, True, False, 0.01, 4)
+                    if s % sub_steps != 0:  # Don't duplicate the shared vertex corner
+                        cm2 = chain_motifs[c_idx % len(chain_motifs)]
+                        c_idx += 1
+                        try_place_item(cm2, (u + b / k_cells) % 1.0, u % 1.0, c_sf, chain_angle(cm2), True, True, False, 0.01, 4)
+
+            # 2) Place hero emblem dead-center inside every diamond cell!
+            # Diamonds formed by x+y = b/k and x-y = b/k have exact centers at ((c+0.5)/k, r/k) and (c/k, (r+0.5)/k)!
+            pocket_pool = hero_motifs if hero_motifs else chain_motifs
+            h_idx = 0
+            for r in range(k_cells):
+                for c in range(k_cells):
+                    for px, py in (
+                        (((c + 0.5) / k_cells) % 1.0, (r / k_cells) % 1.0),
+                        ((c / k_cells) % 1.0, ((r + 0.5) / k_cells) % 1.0),
+                    ):
+                        hm = pocket_pool[h_idx % len(pocket_pool)]
+                        h_idx += 1
+                        try_place_item(hm, px, py, h_sf, hero_angle(hm), True, True, False, 0.02, 10)
+            return placements
+
+        # chain_stripe: Vertical linked chains with alternating hero columns!
+        n_cols = 4 if density == "high" else 3
+        n_rows = 8 if density == "high" else 6
+        c_sf = (0.11 if density == "high" else 0.135) * scale_mult
+        h_sf = (0.16 if density == "high" else 0.19) * scale_mult
+        c_idx, h_idx = 0, 0
+        pocket_pool = hero_motifs if hero_motifs else chain_motifs
+        for c in range(n_cols):
+            cx = (c + 0.25) / n_cols
+            hx = (c + 0.75) / n_cols
+            for r in range(n_rows):
+                cm = chain_motifs[c_idx % len(chain_motifs)]
+                c_idx += 1
+                try_place_item(cm, cx % 1.0, (r + 0.5) / n_rows, c_sf, chain_angle(cm), True, True, False, 0.015, 5)
+            for r in range(max(2, n_rows // 2)):
+                hm = pocket_pool[h_idx % len(pocket_pool)]
+                h_idx += 1
+                try_place_item(hm, hx % 1.0, (r + 0.5) / max(2, n_rows // 2), h_sf, hero_angle(hm), True, True, False, 0.03, 12)
+        return placements
+
     # --- MODE 4: SEAMLESS GRID / HALF-DROP / TOSS (100% Zero-Overlap Toroidal!) ---
     if layout == "seamless_grid":
         has_explicit = global_motif_cm > 0 or any(float(m.get("target_cm") or 0) > 0 for m in motifs)
